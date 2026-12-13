@@ -1,8 +1,11 @@
 package io.ulfa.launcher.display
 
+import android.os.SystemClock
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -16,105 +19,173 @@ internal class TouchMouse(
     private val viewport: () -> DisplayViewportRect,
     private val output: VKeyOutbox,
     private val slop: Double,
-    private val density: Double
+    private val density: Double,
+    private val config: () -> TouchDragConfig = { TouchDragConfig() },
+    private val scope: CoroutineScope? = null
 ) {
+    private enum class Mode { Idle, LeftWait, Left, RightWait, Right, TapTail, ScrollWait, Scroll, Ignore }
+    private var mode = Mode.Idle
     private val fingers = mutableMapOf<Long, Contact>()
-    private var start = 0L
-    private var left = false
-    private var two = false
-    private var scrolling = false
-    private var cancelled = false
-    private var originX = 0.0
-    private var originY = 0.0
+    private var x = 0.0
+    private var y = 0.0
+    private var anchor = 0.0 to 0.0
+    private var cursor = anchor
     private var lastY = 0.0
-    private var moved = false
+    private var deadline = 0L
+    private var timer: Job? = null
+    val waitingForHold get() = mode == Mode.LeftWait || mode == Mode.RightWait
 
-    val waitingForHold get() = fingers.size == 1 && !two && !left && !cancelled
+    private fun cancelTimer() {
+        timer?.cancel()
+        timer = null
+    }
 
-    fun press() {
-        if (waitingForHold) {
-            output.button("left", true)
-            left = true
+    private fun center() = fingers.values.sumOf { it.x } / fingers.size to
+        fingers.values.sumOf { it.y } / fingers.size
+
+    private fun move(point: Pair<Double, Double>) {
+        cursor = point
+        output.move(point.first, point.second)
+    }
+
+    private fun begin(right: Boolean, now: Long) {
+        cancelTimer()
+        if (mode == Mode.Left) output.button("left", false)
+        val point = center()
+        x = point.first
+        y = point.second
+        lastY = y
+        anchor = viewport().normalize(x, y) ?: run { mode = Mode.Ignore; return }
+        move(anchor)
+        mode = if (right) Mode.RightWait else Mode.LeftWait
+        deadline = now + if (right) config().rightHoldMs else config().leftHoldMs
+        // Use the event timestamp even when delivery was delayed by rendering.
+        val due = deadline
+        timer = scope?.launch(start = CoroutineStart.LAZY) {
+            delay(due - SystemClock.uptimeMillis())
+            synchronized(this@TouchMouse) {
+                if (timer === coroutineContext[Job]) press()
+            }
         }
+        timer?.start()
     }
 
-    fun reset() {
-        if (left) output.button("left", false)
+    private fun drag() {
+        val (cx, cy) = center()
+        move(viewport().drag(anchor, cx - x, cy - y, config().dragSpeed))
+    }
+
+    @Synchronized fun press() {
+        if (!waitingForHold) return
+        cancelTimer()
+        val right = mode == Mode.RightWait
+        mode = if (right) Mode.Right else Mode.Left
+        move(anchor)
+        output.button(if (right) "right" else "left", true)
+        drag()
+    }
+
+    @Synchronized fun reset() {
+        cancelTimer()
+        if (mode == Mode.Left) output.button("left", false)
+        if (mode == Mode.Right) output.button("right", false)
         fingers.clear()
-        left = false
-        two = false
-        scrolling = false
-        moved = false
-        cancelled = false
+        mode = Mode.Idle
     }
 
-    // Only contacts that began inside the image and outside a control reach this gesture.
-    fun update(changes: List<Contact>, now: Long): Boolean {
-        val area = viewport()
-        val wasEmpty = fingers.isEmpty()
+    @Synchronized fun update(changes: List<Contact>, now: Long): Boolean {
+        var contactsChanged = false
         for (p in changes) {
-            val inside = area.normalize(p.x, p.y) != null
-            if (p.id !in fingers && (!inside || !p.pressed)) continue
-            if (!inside) cancelled = true
+            val known = p.id in fingers
+            if (!known && (!p.pressed || viewport().normalize(p.x, p.y) == null)) continue
+            if (!known || !p.pressed) contactsChanged = true
             fingers[p.id] = p
         }
         if (fingers.isEmpty()) return false
-        if (wasEmpty) start = now
-        if (fingers.size > 2) cancelled = true
-        val x = fingers.values.sumOf { it.x } / fingers.size
-        val y = fingers.values.sumOf { it.y } / fingers.size
-        if (wasEmpty || !two && fingers.size == 2) {
-            originX = x
-            originY = y
-            lastY = y
+        val remaining = fingers.values.count { it.pressed }
+        if (mode == Mode.Right) {
+            if (remaining == 0) reset()
+            else if (contactsChanged) {
+                fingers.entries.removeAll { !it.value.pressed }
+                val point = center()
+                x = point.first
+                y = point.second
+                anchor = cursor
+            } else drag()
+            return false
         }
-        when {
-            cancelled -> if (left) {
-                output.button("left", false)
-                left = false
-            }
-            fingers.size == 2 -> {
-                if (!two) {
-                    if (left) output.button("left", false)
-                    left = false
-                    two = true
-                    area.normalize(x, y)?.let { output.move(it.first, it.second) }
-                }
-                if (hypot(x - originX, y - originY) > slop) moved = true
-                if (abs(y - originY) > slop) scrolling = true
-                if (scrolling && y != lastY) {
-                    output.scroll((lastY - y) / density)
-                    lastY = y
-                }
-            }
-            !two -> {
-                val up = !fingers.values.first().pressed
-                if (hypot(x - originX, y - originY) > slop) moved = true
-                if (moved && !wasEmpty && !up) press()
-                area.normalize(x, y)?.let { output.move(it.first, it.second) }
-                if (up && !left) output.click("left")
-            }
+        if (fingers.size > 2) {
+            cancelTimer()
+            if (mode == Mode.Left) output.button("left", false)
+            mode = Mode.Ignore
         }
+        if (mode == Mode.Idle || (remaining == 2 && (mode == Mode.LeftWait || mode == Mode.Left))) {
+            begin(remaining == 2, now)
+            return waitingForHold
+        }
+        val (cx, cy) = center()
+        val limit = slop * config().dragSlopScale
+        val moved = hypot(cx - x, cy - y) > limit
+        if (waitingForHold && now >= deadline) {
+            press()
+            fingers.entries.removeAll { !it.value.pressed }
+            if (fingers.isEmpty()) reset()
+            else if (mode == Mode.Right && fingers.size == 1) {
+                x = fingers.values.first().x
+                y = fingers.values.first().y
+                anchor = cursor
+            }
+            return false
+        }
+        when (mode) {
+            Mode.LeftWait -> if (moved) press()
+            Mode.Left -> drag()
+            Mode.RightWait -> if (moved) {
+                cancelTimer()
+                mode = Mode.ScrollWait
+            } else if (remaining == 1) {
+                cancelTimer()
+                mode = Mode.TapTail
+                val tail = fingers.values.single { it.pressed }
+                x = tail.x
+                y = tail.y
+            }
+            Mode.TapTail -> if (moved || remaining > 1) mode = Mode.Ignore
+            else -> Unit
+        }
+        if (mode == Mode.ScrollWait && abs(cy - y) > limit) mode = Mode.Scroll
+        if (mode == Mode.Scroll && fingers.size == 2 && cy != lastY) {
+            output.scroll((lastY - cy) / density)
+            lastY = cy
+        }
+        if ((mode == Mode.Scroll || mode == Mode.ScrollWait) && remaining < 2) mode = Mode.Ignore
         fingers.entries.removeAll { !it.value.pressed }
         if (fingers.isEmpty()) {
-            if (two && !cancelled && !moved && now - start <= 300) {
-                output.click("right")
+            if ((waitingForHold || mode == Mode.TapTail) && now < deadline) {
+                move(anchor)
+                output.click(if (mode == Mode.LeftWait) "left" else "right")
             }
             reset()
         }
-        return wasEmpty && waitingForHold
+        return false
     }
 }
 
-internal fun Modifier.touchMouse(area: State<DisplayViewportRect>, outbox: VKeyOutbox) = pointerInput(outbox) {
-    val mouse = TouchMouse({ area.value }, outbox, viewConfiguration.touchSlop.toDouble(), density.toDouble())
-    val accepted = mutableSetOf<Long>()
-    coroutineScope {
-        var hold: Job? = null
+internal fun Modifier.touchMouse(area: State<DisplayViewportRect>, outbox: VKeyOutbox, config: State<TouchDragConfig>) =
+    pointerInput(outbox) { coroutineScope {
+        val mouse = TouchMouse({ area.value }, outbox, viewConfiguration.touchSlop.toDouble(), density.toDouble(),
+            { config.value }, this)
+        val accepted = mutableSetOf<Long>()
         try {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
+                    // Compose synthesizes consumed ups when the input stream is cancelled.
+                    if (event.changes.any { !it.pressed && it.isConsumed && it.id.value in accepted }) {
+                        accepted.clear()
+                        mouse.reset()
+                        continue
+                    }
                     val changes = event.changes.mapNotNull { p ->
                         val id = p.id.value
                         val x = p.position.x.toDouble()
@@ -125,21 +196,8 @@ internal fun Modifier.touchMouse(area: State<DisplayViewportRect>, outbox: VKeyO
                         p.consume()
                         Contact(id, x, y, p.pressed)
                     }
-                    if (changes.isEmpty()) continue
-                    val arm = mouse.update(changes, event.changes.first().uptimeMillis)
-                    if (!mouse.waitingForHold || arm) {
-                        hold?.cancel()
-                        hold = null
-                    }
-                    if (arm) {
-                        // A short chord window prevents a two-finger tap from also clicking left.
-                        hold = launch { delay(85); mouse.press() }
-                    }
+                    if (changes.isNotEmpty()) mouse.update(changes, event.changes.first().uptimeMillis)
                 }
             }
-        } finally {
-            hold?.cancel()
-            mouse.reset()
-        }
-    }
-}
+        } finally { mouse.reset() }
+    } }

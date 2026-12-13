@@ -233,7 +233,11 @@ private fun Settings(model: Launcher, idle: Boolean) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     var value by rememberSaveable(model.global) { mutableStateOf(model.global) }
+    var tuning by remember { mutableStateOf(false) }
+    if (tuning) io.ulfa.launcher.display.DragDialog(model.dragSettings) { tuning = false }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilledTonalButton({ tuning = true }) { Text("触控长按拖动灵敏度") }
+        HorizontalDivider()
         Text("后台保活（忽略电池优化）", style = MaterialTheme.typography.titleMedium)
         Text(if (allowed) "已允许" else "未允许，系统可能暂停后台游戏")
         if (!allowed) FilledTonalButton({

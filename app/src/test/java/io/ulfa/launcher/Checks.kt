@@ -190,9 +190,9 @@ fun main(args: Array<String>) {
         button("left", "down")
         mouse.update(listOf(one.copy(pressed=false)), 120)
         next("pointer_move"); button("left", "up")
-        mouse.update(listOf(one), 200); mouse.update(listOf(two), 230)
+        mouse.update(listOf(one), 200); next("pointer_move"); mouse.update(listOf(two), 230)
         mouse.update(listOf(one.copy(pressed=false), two.copy(pressed=false)), 310)
-        next("pointer_move"); next("pointer_move")
+        check(next("pointer_move").getDouble("x") > 0.5)
         val click = checkNotNull(q.poll(0))
         for ((line, state) in listOf(click.line to "down", checkNotNull(click.pulseUp) to "up")) {
             val msg = JSONObject(line)
@@ -215,6 +215,7 @@ fun main(args: Array<String>) {
         mouse.press()
         check(JSONObject(q.poll(0)!!.line).getString("type") == "pointer_move")
         check(JSONObject(q.poll(0)!!.line).getString("state") == "down")
+        check(JSONObject(q.poll(0)!!.line).getDouble("x") == 0.5)
         area = DisplayViewportMapper.computeAspectFitViewport(2400, 1080, 256, 384)
         mouse.update(listOf(p.copy(x = 1380.0)), 100)
         check(JSONObject(q.poll(0)!!.line).getDouble("x") == 0.75)
@@ -243,7 +244,6 @@ fun main(args: Array<String>) {
                         val input = peer.inputStream.bufferedReader()
                         fun read(type: String) = JSONObject(checkNotNull(input.readLine())).also { check(it.getString("type") == type) }
                         read("release_all")
-                        if (name == "left") read("pointer_move")
                         val move = read("pointer_move")
                         check(move.getDouble("x") == (if (name == "left") 0.5 else 0.625) && move.getDouble("y") == 0.25)
                         val down = read("pointer_button")
@@ -258,6 +258,32 @@ fun main(args: Array<String>) {
                 }
             }
         }
+    }
+    test("drag config persistence, legacy defaults, bounds and steps") {
+        val c = TouchDragConfig(1.6f, 60, 330, 1.2f)
+        val file = root.text("drag.json", c.encode())
+        check(TouchDragConfig.decode(file.readText()) == c)
+        check(TouchDragConfig.decode("{}") == TouchDragConfig())
+        check(TouchDragConfig.decode(null) == TouchDragConfig())
+        check(TouchDragConfig.decode("""{"dragSpeed":-1,"leftHoldMs":999,"rightHoldMs":0,"dragSlopScale":9}""") ==
+            TouchDragConfig(.5f, 250, 120, 2f))
+        check(TouchDragConfig(3f, 12, 500, 0f).bounded() == TouchDragConfig(2.5f, 40, 450, .5f))
+        check(TouchDragConfig(1.63f, 62, 331, 1.19f).bounded() == c)
+    }
+    test("10000 moves coalesce between button edges without reset") {
+        val out = VKeyOutbox()
+        out.move(.5, .5)
+        out.button("right", true)
+        repeat(10000) { out.move(it / 10000.0, .7) }
+        out.button("right", false)
+        fun next() = JSONObject(checkNotNull(out.poll(0)).line)
+        check(next().getDouble("x") == .5)
+        check(next().getString("state") == "down")
+        check(next().getDouble("x") == .9999)
+        check(next().getString("state") == "up" && out.poll(0) == null)
+    }
+    test("drag socket: deadlines, edge clamp, multipliers, slop, handoff, scroll") {
+        dragSocket(root)
     }
     test("session lease: stale stop rejected and wake release exactly once") {
         var locks = 0

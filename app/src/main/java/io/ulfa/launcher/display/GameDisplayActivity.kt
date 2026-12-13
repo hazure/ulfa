@@ -71,13 +71,16 @@ class GameDisplayActivity : ComponentActivity() {
                 var mode by remember { mutableStateOf(screen.game.inputMode) }
                 var scaling by remember { mutableStateOf(client.scaling) }
                 var menu by remember { mutableStateOf(false) }
+                var tuning by remember { mutableStateOf(false) }
+                val dragConfig = rememberUpdatedState(model.dragSettings.value)
+                if (tuning) DragDialog(model.dragSettings) { tuning = false }
                 BackHandler { leaving = true }
                 Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                     AndroidView({ view }, Modifier.fillMaxSize())
                     val rect = area
-                    if (rect != null && active && !leaving && !menu) key(mode) {
+                    if (rect != null && active && !leaving && !menu && !tuning) key(mode) {
                         val currentRect = rememberUpdatedState(rect)
-                        val mouse = if (mode == InputMode.Keys) Modifier else Modifier.touchMouse(currentRect, keys.outbox)
+                        val mouse = if (mode == InputMode.Keys) Modifier else Modifier.touchMouse(currentRect, keys.outbox, dragConfig)
                         Box(Modifier.fillMaxSize().then(mouse), contentAlignment = Alignment.Center) {
                             if (mode != InputMode.Touch) with(LocalDensity.current) {
                                 VirtualControlsOverlay(layout, true, keys::sendKey,
@@ -92,6 +95,8 @@ class GameDisplayActivity : ComponentActivity() {
                             Box(Modifier.size(10.dp, 34.dp).background(Color.White.copy(alpha = 0.44f), RoundedCornerShape(6.dp)))
                         }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("长按拖动灵敏度") }, onClick = { menu = false; tuning = true })
+                            HorizontalDivider()
                             Text("输入模式", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium)
                             InputMode.entries.forEach { option ->
                                 DropdownMenuItem(text = { Text(option.label) },

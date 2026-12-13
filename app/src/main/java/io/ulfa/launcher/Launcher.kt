@@ -22,6 +22,7 @@ internal class Launcher private constructor(private val app: Context) {
         fun get(context: Context) = instance ?: Launcher(context.applicationContext).also { instance = it }
     }
     private val root = app.filesDir
+    val dragSettings = io.ulfa.launcher.display.DragSettings(app)
     private val library = Library(root)
     private val installer = RuntimeInstaller(root)
     private val envFile = File(root, "environment.txt")

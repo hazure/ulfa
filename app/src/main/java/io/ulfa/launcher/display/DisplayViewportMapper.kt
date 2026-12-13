@@ -11,6 +11,10 @@ data class DisplayViewportRect(
     val width get() = right - left
     val height get() = bottom - top
 
+    internal fun drag(anchor: Pair<Double, Double>, dx: Double, dy: Double, speed: Float) =
+        (anchor.first + dx / width * speed).coerceIn(0.0, 1.0) to
+            (anchor.second + dy / height * speed).coerceIn(0.0, 1.0)
+
     fun normalize(x: Double, y: Double): Pair<Double, Double>? {
         if (width <= 0 || height <= 0 || x !in left..right || y !in top..bottom) return null
         return (x - left) / width to (y - top) / height

@@ -12,13 +12,13 @@ import java.io.Closeable
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 internal class VKeyOutbox {
-    data class Packet(val line: String, val pulseUp: String? = null)
-    private val pending = LinkedBlockingQueue<Packet>(264)
+    class Packet(val line: String, val pulseUp: String? = null, val motion: Boolean = false)
+    private val pending = LinkedBlockingDeque<Packet>(264)
     private val pressedCodes = linkedSetOf<Int>()
     private val buttons = linkedSetOf<String>()
     private var position: String? = null
@@ -31,7 +31,10 @@ internal class VKeyOutbox {
         require(x in 0.0..1.0 && y in 0.0..1.0)
         val line = "{\"type\":\"pointer_move\",\"x\":$x,\"y\":$y}\n"
         position = line
-        if (!pending.offer(Packet(line))) resync()
+        // Producers are serialized. A concurrent poll may already own this exact packet.
+        val tail = pending.peekLast()
+        if (tail?.motion == true) pending.removeLastOccurrence(tail)
+        if (!pending.offer(Packet(line, motion = true))) resync()
     }
 
     // Keep both edges together, including while the socket is still connecting.
@@ -83,7 +86,7 @@ internal class VKeyOutbox {
         pending.clear()
         pending.add(Packet("{\"type\":\"release_all\"}\n"))
         pressedCodes.forEach { pending.add(Packet(key(it, true))) }
-        position?.let { pending.add(Packet(it)) }
+        position?.let { pending.add(Packet(it, motion = true)) }
         buttons.forEach { pending.add(Packet(buttonLine(it, true))) }
     }
 
