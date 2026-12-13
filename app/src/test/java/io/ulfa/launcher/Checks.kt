@@ -54,6 +54,29 @@ fun main(args: Array<String>) {
     }
     val game = Game(UUID.randomUUID().toString(), UnityScanner.scan(dir), 1, Api.Vulkan, 1600, 900,
         isolated = true, loader = true, args = "--title \"two words\" '' 'Z:\\Test'", dll = "test=b", env = "DXVK_HUD=fps")
+    test("launcher preferences persist independent switches, scales and new-game defaults") {
+        val file = root.text("options.json")
+        for (mode in Appearance.entries) {
+            val options = LauncherOptions(mode, monet = true, blur = false, floating = false, glass = false,
+                badges = false, predictive = false, edge = true, push = false, scale = 117,
+                input = InputMode.Mixed, filter = Scaling.Pixel)
+            file.writeText(options.encode())
+            check(LauncherOptions.decode(file.readText()) == options)
+        }
+        check(LauncherOptions.decode(null) == LauncherOptions())
+        check(LauncherOptions.decode("{broken") == LauncherOptions())
+        check(LauncherOptions.decode("""{"appearance":"invalid","scale":12}""") == LauncherOptions(scale = 75))
+        check(LauncherOptions.decode("""{"scale":250,"edge":true}""") == LauncherOptions(scale = 125, edge = true))
+    }
+    test("game search uses active executable title, ignores case, and preserves library order") {
+        val other = game.copy(id = UUID.randomUUID().toString(), selected = 2)
+        val entries = listOf(other, game)
+        check(visibleGames(entries, "  test32  ", false) == listOf(game))
+        check(visibleGames(entries, "TEST", false) == listOf(game, other))
+        check(visibleGames(entries, "", true) == entries)
+        check(visibleGames(entries, "no-match", true).isEmpty())
+        check(entries.first() == other)
+    }
     test("strict session fields, quoted argv, env precedence, overrides, config round-trip") {
         check(Game.decode(JSONObject(game.json().toString())) == game)
         val o = Session.json(root, game, "s", "WINEDEBUG=-all\nDXVK_HUD=old")
@@ -376,6 +399,16 @@ fun main(args: Array<String>) {
         val library = Library(root)
         for (ext in listOf("zip", "tar", "tar.gz", "tgz")) library.install(File(root, "unity.$ext"), root.dir("work-$ext"))
         check(library.list().map { it.id }.toSet().size == 4)
+    }
+    test("new import inherits launcher defaults without rewriting existing games") {
+        val base = root.dir("default-library")
+        val library = Library(base)
+        val zip = File(root, "unity.zip")
+        val before = library.install(zip, base.dir("first"))
+        val after = library.install(zip, base.dir("second"), InputMode.Mixed, Scaling.Pixel)
+        val restored = Library(base).list().associateBy { it.id }
+        check(restored[before.id] == before && before.inputMode == InputMode.Touch && before.scaling == Scaling.Auto)
+        check(restored[after.id] == after && after.inputMode == InputMode.Mixed && after.scaling == Scaling.Pixel)
     }
     test("traversal and link rejection") {
         for (name in listOf("soft.tar", "hard.tar", "escape.tar", "soft.zip")) {

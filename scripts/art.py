@@ -11,9 +11,9 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
 cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
-sdk = Path(os.environ['PREFIX']) / 'opt/android-sdk'
-android = sdk / 'platforms/android-34/android.jar'
-d8 = sdk / 'build-tools/34.0.0/lib/d8.jar'
+sdk = Path(next(line.split('=', 1)[1].strip() for line in Path('local.properties').read_text().splitlines()
+                if line.startswith('sdk.dir=')))
+android = sdk / 'platforms/android-36/android.jar'
 classes = (root / 'app/build/tmp/kotlin-classes/debug').resolve()
 apk = root / 'app/build/outputs/apk/debug/app-debug.apk'
 sources = list(Path('app/src/test').rglob('*.kt'))
@@ -23,10 +23,12 @@ def jar(name):
     return str(next(cache.glob('*/*/*/*/' + name + '.jar')))
 
 
-stdlib = jar('kotlin-stdlib-1.9.24')
-coroutines = [jar('kotlinx-coroutines-core-jvm-1.8.1'), jar('kotlinx-coroutines-android-1.8.1')]
-compiler = ':'.join([stdlib, jar('kotlin-compiler-embeddable-1.9.24'), jar('kotlin-reflect-1.9.22'),
-                     jar('kotlin-script-runtime-1.9.24'), jar('trove4j-1.0.20200330'), jar('annotations-13.0')])
+# Match the APK's D8. Build Tools 35's standalone D8 only reads Kotlin metadata through 2.1.
+d8 = jar('builder-8.13.2')
+stdlib = jar('kotlin-stdlib-2.3.0')
+coroutines = [jar('kotlinx-coroutines-core-jvm-1.10.2'), jar('kotlinx-coroutines-android-1.10.2')]
+compiler = ':'.join([stdlib, jar('kotlin-compiler-embeddable-2.3.0'), jar('kotlin-reflect-1.6.10'),
+                     jar('kotlin-script-runtime-2.3.0'), jar('annotations-13.0'), *coroutines])
 
 
 def run(*args):

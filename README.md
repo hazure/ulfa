@@ -1,6 +1,6 @@
 # ULFA · UnityLauncher For Android
 
-ULFA 0.1.0 是 Android ARM64 上的本地 Windows Unity 游戏启动器，包名为 `io.ulfa.launcher`。通过系统文件选择器导入 ULFAlib v0.1.0 和游戏。应用无需联网，显示窗口在独立的 `:game` 进程中运行。
+ULFA 0.1.0 是 Android ARM64 上的本地 Windows Unity 游戏启动器，包名为 `io.ulfa.launcher`。通过系统文件选择器导入 ULFAlib v0.1.0 和游戏。应用无需联网，容器服务持有游戏会话，切回主页可点状态卡返回游戏。
 
 ## 使用
 
@@ -8,6 +8,10 @@ ULFA 0.1.0 是 Android ARM64 上的本地 Windows Unity 游戏启动器，包名
 2. 在游戏库导入 ZIP、TAR、TAR.GZ 或 TGZ。支持一层外包装目录。根目录需要有 `UnityPlayer.dll`、`<Name>.exe` 和 `<Name>_Data/`。不支持分卷、ZIP64、软硬链接和特殊文件。解包上限为 24 GiB、100000 个条目，导入时需要暂存压缩包和解包内容。
 3. 在游戏卡片的配置中选择主程序、API、分辨率、输入模式、滤波和前缀，编辑虚拟按键。默认使用共享前缀和 1280×720 窗口。自定义宽高须为偶数，范围分别为 256–3840 和 256–2160，竖屏可选 540×960 或 720×1280。检测到 `winhttp.dll` 时可开启 BepInEx / Doorstop。
 4. 点击启动。预热期间可在游戏库取消。游戏内返回可结束会话。启动或清理尚未完成时，新的启动和导入会被禁用。
+
+「游戏」支持按当前主程序的显示名称搜索和排序。「设置」中的默认输入和画面滤波只用于新导入的游戏，已有配置不变。
+
+「设置 → 主题设置」提供系统、浅色、深色和 Monet 配色，支持悬浮或停靠底栏、角标和 75%–125% 界面缩放。硬件加速开启时，Android 12 起支持顶底栏背景模糊，Android 13 起支持悬浮底栏折射。旧系统使用半透明材质。系统预测性返回优先于左边缘横移返回。主题缩放与导航手势只在启动器窗口生效。
 
 新游戏默认触控直点，旧配置沿用虚拟按键。单指轻点为左键，长按或直接拖动可按住左键。双指轻点为右键，快速上下滑动可滚动。双指长按后可按住右键拖动，抬起一指可用另一指接着拖，全部抬起才松开右键。黑边不能起手，已经开始的拖动可滑入黑边，光标停在画面边缘。混合模式下从虚拟按键外开始的触点控制鼠标。点击右侧中部手柄可以临时切换输入和滤波，长期偏好在游戏配置中保存。
 
@@ -57,7 +61,9 @@ ULFA 0.1.0 是 Android ARM64 上的本地 Windows Unity 游戏启动器，包名
 
 ## 严格离线构建与 ART 测试
 
-使用已有 Gradle 8.7 与依赖缓存、JDK 17、SDK 34 和 Build Tools 34.0.0。Termux 中通过本地 `local.properties` 指定 SDK，通过用户 Gradle 配置指定原生 AAPT2。目标 API 28 用于兼容从私有目录启动运行时。APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。
+使用 Gradle 8.13、AGP 8.13.2、Kotlin 和 Compose 编译插件 2.3.0、Compose UI 1.10.0、JDK 17、SDK 36 和 Build Tools 35.0.0。Miuix 依赖为 `top.yukonga.miuix.kmp:miuix:0.8.0` 与 `top.yukonga.miuix.kmp:miuix-icons:0.8.0`，该版的偏好组件和 ThemeController 由主模块提供。
+
+离线构建需要事先缓存 Gradle 发行包和依赖。Termux 中通过本地 `local.properties` 的 `sdk.dir` 指定 SDK 绝对路径，本机私有 SDK 位于 `.gradle/sdk/`，清理构建缓存时请保留此目录。用户 Gradle 配置指定原生 AAPT2。目标 API 28 用于兼容从私有目录启动运行时。APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。
 
 ```sh
 ./gradlew assembleDebug --offline

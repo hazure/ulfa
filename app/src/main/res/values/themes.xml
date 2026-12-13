@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.ULFA" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#102326</item>
+        <item name="android:windowBackground">@color/launcher_surface</item>
     </style>
 
     <style name="Theme.ULFA.GameDisplay" parent="@android:style/Theme.Material.NoActionBar">

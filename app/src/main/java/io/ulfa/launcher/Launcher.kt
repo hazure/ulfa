@@ -22,6 +22,7 @@ internal class Launcher private constructor(private val app: Context) {
         fun get(context: Context) = instance ?: Launcher(context.applicationContext).also { instance = it }
     }
     private val root = app.filesDir
+    val preferences by lazy { LauncherPreferences(app) }
     val dragSettings = io.ulfa.launcher.display.DragSettings(app)
     private val library = Library(root)
     private val installer = RuntimeInstaller(root)
@@ -143,6 +144,7 @@ internal class Launcher private constructor(private val app: Context) {
     }
 
     fun install(uri: Uri, runtime: Boolean) = operation(if (runtime) "正在导入并校验运行时" else "正在解压并识别游戏") {
+        val defaults = preferences.value
         if (runtime) version = null
         try {
             val status = withContext(Dispatchers.IO) {
@@ -152,7 +154,7 @@ internal class Launcher private constructor(private val app: Context) {
                 try {
                     val archive = copy(uri)
                     if (runtime) installer.install(archive, work) else {
-                        val game = library.install(archive, work)
+                        val game = library.install(archive, work, defaults.input, defaults.filter)
                         "已导入 ${game.entry.title}" + if (game.entry.hasWinhttpLoader)
                             "，检测到 winhttp.dll，可在游戏配置中开启 BepInEx / Doorstop" else ""
                     }

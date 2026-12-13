@@ -124,12 +124,12 @@ class Library(private val root: File) {
             else Game(dir.name, UnityScanner.scan(dir)).also { save(it) }
         }.sortedBy { it.entry.title.lowercase() }
 
-    fun install(archive: File, work: File): Game {
+    fun install(archive: File, work: File, input: InputMode = InputMode.Touch, filter: Scaling = Scaling.Auto): Game {
         val stage = File(work, "game")
         LocalArchive.unpack(archive, stage, false)
         val entries = UnityScanner.scan(stage)
         require(entries.isNotEmpty()) { "未找到同级的 .exe、对应 _Data 目录和 UnityPlayer.dll" }
-        val game = Game(UUID.randomUUID().toString(), entries)
+        val game = Game(UUID.randomUUID().toString(), entries, inputMode = input, scaling = filter)
         check(games.isDirectory || games.mkdirs())
         val target = File(games, game.id)
         check(!target.exists())

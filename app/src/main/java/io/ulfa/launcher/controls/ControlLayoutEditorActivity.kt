@@ -38,19 +38,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.GridOff
-import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.automirrored.filled.Undo
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -111,10 +100,10 @@ class ControlLayoutEditorActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF73E1CD),
-                    onPrimary = Color(0xFF1A1216),
-                    primaryContainer = Color(0xFF73E1CD),
-                    onPrimaryContainer = Color(0xFF1A1216),
+                    primary = Color(0xFF3482FF),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFF3482FF),
+                    onPrimaryContainer = Color.White,
                     surface = Color(0xFF212226),
                     background = Color(0xFF141518)
                 )
@@ -176,7 +165,7 @@ private enum class KeyPickerTarget {
 }
 
 private val AccentPalette = listOf(
-    "#73E1CD",
+    "#3482FF",
     "#90CAF9",
     "#A5D6A7",
     "#FFE082",
@@ -377,7 +366,7 @@ private fun ControlLayoutEditorScreen(
                 else "当前持续按住: " + liveHeldKeys.joinToString(" + ") { EvdevKeyCatalog.labelFor(it) }
                 Text(
                     text = heldText,
-                    color = Color(0xFF73E1CD),
+                    color = Color(0xFF90BFFF),
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                 )
@@ -495,7 +484,7 @@ private fun ControlLayoutEditorScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 IconButton(onClick = { requestExit() }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "退出", tint = Color.White)
+                    Icon(MiuixIcons.Back, contentDescription = "退出", tint = Color.White)
                 }
 
                 Surface(
@@ -513,7 +502,7 @@ private fun ControlLayoutEditorScreen(
                 }
 
                 TextButton(onClick = { addNewControl(ControlType.BUTTON) }) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(MiuixIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(2.dp))
                     Text("按钮", fontSize = 12.sp)
                 }
@@ -529,7 +518,7 @@ private fun ControlLayoutEditorScreen(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        imageVector = if (snapEnabled) Icons.Filled.GridOn else Icons.Filled.GridOff,
+                        imageVector = MiuixIcons.GridView,
                         contentDescription = "网格吸附",
                         tint = if (snapEnabled) Color(0xFFFFE082) else Color.White.copy(alpha = 0.6f)
                     )
@@ -545,7 +534,7 @@ private fun ControlLayoutEditorScreen(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Filled.Undo,
+                        MiuixIcons.Undo,
                         contentDescription = "撤销",
                         tint = if (undoStack.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.3f)
                     )
@@ -562,9 +551,9 @@ private fun ControlLayoutEditorScreen(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        Icons.Filled.Tune,
+                        MiuixIcons.Tune,
                         contentDescription = "属性设置",
-                        tint = if (showInspector || selectedControl != null) Color(0xFF73E1CD) else Color.White
+                        tint = if (showInspector || selectedControl != null) Color(0xFF3482FF) else Color.White
                     )
                 }
 
@@ -579,15 +568,15 @@ private fun ControlLayoutEditorScreen(
                     }
                 ) {
                     Icon(
-                        imageVector = if (testMode) Icons.Filled.Close else Icons.Filled.PlayArrow,
+                        imageVector = if (testMode) MiuixIcons.Close else MiuixIcons.Play,
                         contentDescription = null,
-                        tint = if (testMode) Color(0xFFFFE082) else Color(0xFFA5D6A7),
+                        tint = if (testMode) Color(0xFFFFE082) else Color(0xFF90BFFF),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(2.dp))
                     Text(
                         text = if (testMode) "退出试手" else "试手",
-                        color = if (testMode) Color(0xFFFFE082) else Color(0xFFA5D6A7),
+                        color = if (testMode) Color(0xFFFFE082) else Color(0xFF90BFFF),
                         fontSize = 12.sp
                     )
                 }
@@ -597,7 +586,7 @@ private fun ControlLayoutEditorScreen(
                     contentPadding = ButtonDefaults.ContentPadding,
                     modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(MiuixIcons.Ok, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("保存并退出", fontSize = 12.sp)
                 }
@@ -638,7 +627,7 @@ private fun ControlLayoutEditorScreen(
                             fontSize = 14.sp
                         )
                         IconButton(onClick = { showInspector = false }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Filled.Close, contentDescription = "关闭", tint = Color.White)
+                            Icon(MiuixIcons.Close, contentDescription = "关闭", tint = Color.White)
                         }
                     }
 
@@ -659,12 +648,12 @@ private fun ControlLayoutEditorScreen(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             keys.forEach { k ->
                                 Surface(
-                                    color = Color(0xFF73E1CD).copy(alpha = 0.2f),
+                                    color = Color(0xFF3482FF).copy(alpha = 0.2f),
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
                                         text = EvdevKeyCatalog.labelFor(k),
-                                        color = Color(0xFF73E1CD),
+                                        color = Color(0xFF90BFFF),
                                         fontSize = 12.sp,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
@@ -820,7 +809,7 @@ private fun ControlLayoutEditorScreen(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Icon(MiuixIcons.Copy, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("复制", fontSize = 12.sp)
                         }
@@ -836,7 +825,7 @@ private fun ControlLayoutEditorScreen(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF8A80)),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Icon(MiuixIcons.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("删除", fontSize = 12.sp)
                         }
@@ -1066,7 +1055,7 @@ private fun EvdevKeyPickerDialog(
                                     }
                                 },
                                 leadingIcon = if (active) {
-                                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                    { Icon(MiuixIcons.Ok, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                 } else null,
                                 label = { Text("${spec.displayLabel} (${spec.evdev})", fontSize = 11.sp) }
                             )
