@@ -1,6 +1,11 @@
 package io.ulfa.launcher
 
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import io.ulfa.launcher.controls.ControlLayoutRepository
 import io.ulfa.launcher.data.*
 import io.ulfa.launcher.display.*
@@ -167,7 +172,7 @@ fun main(args: Array<String>) {
     test("touch gestures, pointer NDJSON, keyboard coexistence and reset") {
         val q = VKeyOutbox()
         fun next(type: String): JSONObject {
-            val line = checkNotNull(q.poll(0))
+            val line = checkNotNull(q.poll(0)).line
             check(line.endsWith('\n'))
             return JSONObject(line).also { check(it.getString("type") == type) { line } }
         }
@@ -175,7 +180,7 @@ fun main(args: Array<String>) {
             val msg = next("pointer_button")
             check(msg.getString("button") == name && msg.getString("state") == state)
         }
-        val mouse = TouchMouse(DisplayViewportMapper.computeAspectFitViewport(2400, 1080, 256, 384), q, 8.0, 2.0)
+        val mouse = TouchMouse({ DisplayViewportMapper.computeAspectFitViewport(2400, 1080, 256, 384) }, q, 8.0, 2.0)
         val one = Contact(1,1200.0,540.0,true)
         val two = Contact(2,1300.0,540.0,true)
         mouse.update(listOf(one.copy(x=100.0)), 0); check(q.poll(0) == null)
@@ -187,7 +192,12 @@ fun main(args: Array<String>) {
         next("pointer_move"); button("left", "up")
         mouse.update(listOf(one), 200); mouse.update(listOf(two), 230)
         mouse.update(listOf(one.copy(pressed=false), two.copy(pressed=false)), 310)
-        next("pointer_move"); next("pointer_move"); button("right", "down"); button("right", "up")
+        next("pointer_move"); next("pointer_move")
+        val click = checkNotNull(q.poll(0))
+        for ((line, state) in listOf(click.line to "down", checkNotNull(click.pulseUp) to "up")) {
+            val msg = JSONObject(line)
+            check(msg.getString("type") == "pointer_button" && msg.getString("button") == "right" && msg.getString("state") == state)
+        }
         mouse.update(listOf(one, two), 410); next("pointer_move")
         mouse.update(listOf(one.copy(y=520.0),two.copy(y=520.0)), 450)
         check(next("pointer_scroll").getDouble("dy") == 10.0)
@@ -195,6 +205,59 @@ fun main(args: Array<String>) {
         q.sendKey(30, true); check(next("key").getBoolean("pressed"))
         q.button("middle", true); button("middle", "down")
         q.releaseAll(); next("release_all"); check(q.poll(0) == null)
+    }
+    test("hold survives a live viewport change and cancel releases once") {
+        val q = VKeyOutbox()
+        var area = DisplayViewportMapper.computeAspectFitViewport(2400, 1080, 1280, 720)
+        val mouse = TouchMouse({ area }, q, 8.0, 2.0)
+        val p = Contact(1, 1200.0, 540.0, true)
+        check(mouse.update(listOf(p), 0))
+        mouse.press()
+        check(JSONObject(q.poll(0)!!.line).getString("type") == "pointer_move")
+        check(JSONObject(q.poll(0)!!.line).getString("state") == "down")
+        area = DisplayViewportMapper.computeAspectFitViewport(2400, 1080, 256, 384)
+        mouse.update(listOf(p.copy(x = 1380.0)), 100)
+        check(JSONObject(q.poll(0)!!.line).getDouble("x") == 0.75)
+        mouse.reset()
+        check(JSONObject(q.poll(0)!!.line).getString("state") == "up" && q.poll(0) == null)
+    }
+    for (name in listOf("left", "right")) test("touch-only $name click over filesystem Unix socket") {
+        val addr = LocalSocketAddress(File(root, "$name.sock").path, LocalSocketAddress.Namespace.FILESYSTEM)
+        LocalSocket().use { bound ->
+            bound.bind(addr)
+            LocalServerSocket(bound.fileDescriptor).use { listener ->
+                val gate = java.util.concurrent.CountDownLatch(1)
+                VKeySocketClient { check(gate.await(3, java.util.concurrent.TimeUnit.SECONDS)); addr.name }.use { client ->
+                    val mouse = TouchMouse({ DisplayViewportRect(0.0, 0.0, 200.0, 200.0) }, client.outbox, 8.0, 1.0)
+                    val p = Contact(1, 100.0, 50.0, true)
+                    val fingers = if (name == "left") listOf(p) else listOf(p, p.copy(id = 2, x = 150.0))
+                    mouse.update(fingers, 10)
+                    mouse.update(fingers.map { it.copy(pressed = false) }, 30)
+                    check(!mouse.waitingForHold)
+                    mouse.reset()
+                    gate.countDown()
+                    val poll = StructPollfd().apply { fd = bound.fileDescriptor; events = OsConstants.POLLIN.toShort() }
+                    check(Os.poll(arrayOf(poll), 3000) == 1)
+                    listener.accept().use { peer ->
+                        peer.soTimeout = 3000
+                        val input = peer.inputStream.bufferedReader()
+                        fun read(type: String) = JSONObject(checkNotNull(input.readLine())).also { check(it.getString("type") == type) }
+                        read("release_all")
+                        if (name == "left") read("pointer_move")
+                        val move = read("pointer_move")
+                        check(move.getDouble("x") == (if (name == "left") 0.5 else 0.625) && move.getDouble("y") == 0.25)
+                        val down = read("pointer_button")
+                        val start = System.nanoTime()
+                        val up = read("pointer_button")
+                        val ms = (System.nanoTime() - start) / 1e6
+                        check(down.getString("button") == name && down.getString("state") == "down")
+                        check(up.getString("button") == name && up.getString("state") == "up")
+                        println("$name socket pulse $ms ms")
+                        check(ms in 35.0..180.0)
+                    }
+                }
+            }
+        }
     }
     test("guard excludes UI, foreign UID and caller") {
         fun match(name: String, pid: Int = 7, uid: Int = 2) = RuntimeProcessGuard.matches(pid, uid, 4, 2, "io.ulfa.launcher:game", listOf(name))

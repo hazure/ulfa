@@ -62,8 +62,9 @@ class GameDisplayActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                     AndroidView({ view }, Modifier.fillMaxSize())
                     val rect = area
-                    if (rect != null && active && !leaving && !menu) key(mode, rect) {
-                        val mouse = if (mode == InputMode.Keys) Modifier else Modifier.touchMouse(rect, keys.outbox)
+                    if (rect != null && active && !leaving && !menu) key(mode) {
+                        val currentRect = rememberUpdatedState(rect)
+                        val mouse = if (mode == InputMode.Keys) Modifier else Modifier.touchMouse(currentRect, keys.outbox)
                         Box(Modifier.fillMaxSize().then(mouse), contentAlignment = Alignment.Center) {
                             if (mode != InputMode.Touch) with(LocalDensity.current) {
                                 VirtualControlsOverlay(layout, true, keys::sendKey,

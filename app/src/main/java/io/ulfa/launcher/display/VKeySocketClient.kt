@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 internal class VKeyOutbox {
-    private val pending = LinkedBlockingQueue<String>(264)
+    data class Packet(val line: String, val pulseUp: String? = null)
+    private val pending = LinkedBlockingQueue<Packet>(264)
     private val pressedCodes = linkedSetOf<Int>()
     private val buttons = linkedSetOf<String>()
     private var position: String? = null
@@ -30,20 +31,31 @@ internal class VKeyOutbox {
         require(x in 0.0..1.0 && y in 0.0..1.0)
         val line = "{\"type\":\"pointer_move\",\"x\":$x,\"y\":$y}\n"
         position = line
-        if (!pending.offer(line)) resync()
+        if (!pending.offer(Packet(line))) resync()
+    }
+
+    // Keep both edges together, including while the socket is still connecting.
+    @Synchronized
+    fun click(name: String) {
+        require(name == "left" || name == "right")
+        val packet = Packet(buttonLine(name, true), buttonLine(name, false))
+        if (!pending.offer(packet)) {
+            resync()
+            pending.add(packet)
+        }
     }
 
     @Synchronized
     fun button(name: String, down: Boolean) {
         require(name == "left" || name == "right" || name == "middle")
         val changed = if (down) buttons.add(name) else buttons.remove(name)
-        if (changed && !pending.offer(buttonLine(name, down))) resync()
+        if (changed && !pending.offer(Packet(buttonLine(name, down)))) resync()
     }
 
     @Synchronized
     fun scroll(dy: Double) {
         require(dy.isFinite())
-        if (!pending.offer("{\"type\":\"pointer_scroll\",\"dy\":$dy}\n")) resync()
+        if (!pending.offer(Packet("{\"type\":\"pointer_scroll\",\"dy\":$dy}\n"))) resync()
     }
 
     private fun key(code: Int, down: Boolean) =
@@ -53,7 +65,7 @@ internal class VKeyOutbox {
     fun sendKey(code: Int, pressed: Boolean) {
         if (!EvdevKeyCatalog.isValidEvdev(code)) return
         val changed = if (pressed) pressedCodes.add(code) else pressedCodes.remove(code)
-        if (changed && !pending.offer(key(code, pressed))) resync()
+        if (changed && !pending.offer(Packet(key(code, pressed)))) resync()
     }
 
     @Synchronized
@@ -69,13 +81,13 @@ internal class VKeyOutbox {
     @Synchronized
     fun resync() {
         pending.clear()
-        pending.add("{\"type\":\"release_all\"}\n")
-        pressedCodes.forEach { pending.add(key(it, true)) }
-        position?.let { pending.add(it) }
-        buttons.forEach { pending.add(buttonLine(it, true)) }
+        pending.add(Packet("{\"type\":\"release_all\"}\n"))
+        pressedCodes.forEach { pending.add(Packet(key(it, true))) }
+        position?.let { pending.add(Packet(it)) }
+        buttons.forEach { pending.add(Packet(buttonLine(it, true))) }
     }
 
-    fun poll(timeoutMs: Long): String? = pending.poll(timeoutMs, TimeUnit.MILLISECONDS)
+    fun poll(timeoutMs: Long): Packet? = pending.poll(timeoutMs, TimeUnit.MILLISECONDS)
 }
 
 internal class VKeySocketClient(private val socketPath: () -> String) : Closeable {
@@ -84,6 +96,7 @@ internal class VKeySocketClient(private val socketPath: () -> String) : Closeabl
     private val closed get() = stopped.count == 0L
 
     init {
+        outbox.resync()
         thread(name = "ULFA-VKey", isDaemon = true) { runWorker() }
     }
 
@@ -106,6 +119,7 @@ internal class VKeySocketClient(private val socketPath: () -> String) : Closeabl
         var nextConnected = 0L
         while (!closed) {
             val start = SystemClock.elapsedRealtime()
+            var connected = false
             try {
                 LocalSocket().use { socket ->
                     socket.connect(LocalSocketAddress(socketPath(), LocalSocketAddress.Namespace.FILESYSTEM))
@@ -115,19 +129,26 @@ internal class VKeySocketClient(private val socketPath: () -> String) : Closeabl
                         fd = socket.fileDescriptor
                         events = OsConstants.POLLIN.toShort()
                     })
-                    outbox.resync()
+                    connected = true
                     // Flush into the socket without LocalSocketImpl.flush waiting
                     // for the peer to consume the entire kernel send buffer.
                     FileOutputStream(socket.fileDescriptor).use { output ->
                         while (!closed) {
-                            val line = outbox.poll(500)
-                            if (line == null) {
+                            val packet = outbox.poll(500)
+                            if (packet == null) {
                                 // This protocol has no replies. Readability signals EOF.
                                 if (Os.poll(poll, 0) != 0) throw IOException("VKey peer closed")
                                 continue
                             }
-                            output.write(line.toByteArray(Charsets.US_ASCII))
+                            output.write(packet.line.toByteArray(Charsets.US_ASCII))
                             output.flush()
+                            // Measure from the actual write, not from enqueue time. Only the
+                            // socket worker waits. Disconnect releases any held button at the peer.
+                            packet.pulseUp?.let { up ->
+                                if (stopped.await(45, TimeUnit.MILLISECONDS)) return
+                                output.write(up.toByteArray(Charsets.US_ASCII))
+                                output.flush()
+                            }
                             if (start >= nextConnected) {
                                 AppLogger.i(TAG, "connected, state reset")
                                 nextConnected = start + 10_000L
@@ -137,6 +158,7 @@ internal class VKeySocketClient(private val socketPath: () -> String) : Closeabl
                 }
             } catch (e: Exception) {
                 if (closed) return
+                if (connected) outbox.resync()
                 val now = SystemClock.elapsedRealtime()
                 if (now - start >= 5000) backoff = 100L
                 if (now >= nextWarning) {

@@ -1,5 +1,6 @@
 package io.ulfa.launcher.display
 
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Job
@@ -12,7 +13,7 @@ import kotlin.math.hypot
 internal data class Contact(val id: Long, val x: Double, val y: Double, val pressed: Boolean)
 
 internal class TouchMouse(
-    private val area: DisplayViewportRect,
+    private val viewport: () -> DisplayViewportRect,
     private val output: VKeyOutbox,
     private val slop: Double,
     private val density: Double
@@ -28,8 +29,10 @@ internal class TouchMouse(
     private var lastY = 0.0
     private var moved = false
 
+    val waitingForHold get() = fingers.size == 1 && !two && !left && !cancelled
+
     fun press() {
-        if (fingers.size == 1 && !left && !two && !cancelled) {
+        if (waitingForHold) {
             output.button("left", true)
             left = true
         }
@@ -47,6 +50,7 @@ internal class TouchMouse(
 
     // Only contacts that began inside the image and outside a control reach this gesture.
     fun update(changes: List<Contact>, now: Long): Boolean {
+        val area = viewport()
         val wasEmpty = fingers.isEmpty()
         for (p in changes) {
             val inside = area.normalize(p.x, p.y) != null
@@ -86,25 +90,24 @@ internal class TouchMouse(
             !two -> {
                 val up = !fingers.values.first().pressed
                 if (hypot(x - originX, y - originY) > slop) moved = true
-                if (moved && !wasEmpty) press()
+                if (moved && !wasEmpty && !up) press()
                 area.normalize(x, y)?.let { output.move(it.first, it.second) }
-                if (up) press()
+                if (up && !left) output.click("left")
             }
         }
         fingers.entries.removeAll { !it.value.pressed }
         if (fingers.isEmpty()) {
             if (two && !cancelled && !moved && now - start <= 300) {
-                output.button("right", true)
-                output.button("right", false)
+                output.click("right")
             }
             reset()
         }
-        return wasEmpty && fingers.size == 1 && !two
+        return wasEmpty && waitingForHold
     }
 }
 
-internal fun Modifier.touchMouse(area: DisplayViewportRect, outbox: VKeyOutbox) = pointerInput(area, outbox) {
-    val mouse = TouchMouse(area, outbox, viewConfiguration.touchSlop.toDouble(), density.toDouble())
+internal fun Modifier.touchMouse(area: State<DisplayViewportRect>, outbox: VKeyOutbox) = pointerInput(outbox) {
+    val mouse = TouchMouse({ area.value }, outbox, viewConfiguration.touchSlop.toDouble(), density.toDouble())
     val accepted = mutableSetOf<Long>()
     coroutineScope {
         var hold: Job? = null
@@ -116,16 +119,20 @@ internal fun Modifier.touchMouse(area: DisplayViewportRect, outbox: VKeyOutbox) 
                         val id = p.id.value
                         val x = p.position.x.toDouble()
                         val y = p.position.y.toDouble()
-                        if (!p.previousPressed && p.pressed && !p.isConsumed && area.normalize(x, y) != null) accepted.add(id)
+                        if (!p.previousPressed && p.pressed && !p.isConsumed && area.value.normalize(x, y) != null) accepted.add(id)
                         if (id !in accepted) return@mapNotNull null
                         if (!p.pressed) accepted.remove(id)
                         p.consume()
                         Contact(id, x, y, p.pressed)
                     }
                     if (changes.isEmpty()) continue
-                    if (mouse.update(changes, event.changes.first().uptimeMillis)) {
-                        // A short chord window prevents a two-finger tap from also clicking left.
+                    val arm = mouse.update(changes, event.changes.first().uptimeMillis)
+                    if (!mouse.waitingForHold || arm) {
                         hold?.cancel()
+                        hold = null
+                    }
+                    if (arm) {
+                        // A short chord window prevents a two-finger tap from also clicking left.
                         hold = launch { delay(85); mouse.press() }
                     }
                 }
