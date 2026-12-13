@@ -17,8 +17,34 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 internal class VKeyOutbox {
-    private val pending = LinkedBlockingQueue<String>(256)
+    private val pending = LinkedBlockingQueue<String>(264)
     private val pressedCodes = linkedSetOf<Int>()
+    private val buttons = linkedSetOf<String>()
+    private var position: String? = null
+
+    private fun buttonLine(name: String, down: Boolean) =
+        "{\"type\":\"pointer_button\",\"button\":\"$name\",\"state\":\"${if (down) "down" else "up"}\"}\n"
+
+    @Synchronized
+    fun move(x: Double, y: Double) {
+        require(x in 0.0..1.0 && y in 0.0..1.0)
+        val line = "{\"type\":\"pointer_move\",\"x\":$x,\"y\":$y}\n"
+        position = line
+        if (!pending.offer(line)) resync()
+    }
+
+    @Synchronized
+    fun button(name: String, down: Boolean) {
+        require(name == "left" || name == "right" || name == "middle")
+        val changed = if (down) buttons.add(name) else buttons.remove(name)
+        if (changed && !pending.offer(buttonLine(name, down))) resync()
+    }
+
+    @Synchronized
+    fun scroll(dy: Double) {
+        require(dy.isFinite())
+        if (!pending.offer("{\"type\":\"pointer_scroll\",\"dy\":$dy}\n")) resync()
+    }
 
     private fun key(code: Int, down: Boolean) =
         "{\"type\":\"key\",\"code\":$code,\"pressed\":$down}\n"
@@ -33,6 +59,8 @@ internal class VKeyOutbox {
     @Synchronized
     fun releaseAll() {
         pressedCodes.clear()
+        buttons.clear()
+        position = null
         resync()
     }
 
@@ -43,13 +71,15 @@ internal class VKeyOutbox {
         pending.clear()
         pending.add("{\"type\":\"release_all\"}\n")
         pressedCodes.forEach { pending.add(key(it, true)) }
+        position?.let { pending.add(it) }
+        buttons.forEach { pending.add(buttonLine(it, true)) }
     }
 
     fun poll(timeoutMs: Long): String? = pending.poll(timeoutMs, TimeUnit.MILLISECONDS)
 }
 
 internal class VKeySocketClient(private val socketPath: () -> String) : Closeable {
-    private val outbox = VKeyOutbox()
+    val outbox = VKeyOutbox()
     private val stopped = CountDownLatch(1)
     private val closed get() = stopped.count == 0L
 

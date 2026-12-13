@@ -1,7 +1,6 @@
 package io.ulfa.launcher
 
 import android.content.Intent
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import io.ulfa.launcher.controls.ControlLayoutEditorActivity
 import io.ulfa.launcher.data.Api
 import io.ulfa.launcher.data.Game
+import io.ulfa.launcher.data.InputMode
+import io.ulfa.launcher.data.Scaling
 import io.ulfa.launcher.runtime.Session
 
 @Composable
@@ -47,7 +48,7 @@ internal fun GameDialog(initial: Game, model: Launcher, close: () -> Unit) {
                 Text("渲染 API")
                 Options(Api.entries.map { it.label }, game.api.ordinal) { game = game.copy(api = Api.entries[it]) }
                 Text("显示分辨率")
-                val presets = listOf(1280 to 720, 1600 to 900, 1920 to 1080)
+                val presets = listOf(1280 to 720, 1600 to 900, 1920 to 1080, 540 to 960, 720 to 1280)
                 Options(presets.map { "${it.first}×${it.second}" }, presets.indexOf(width.toIntOrNull() to height.toIntOrNull())) {
                     width = presets[it].first.toString()
                     height = presets[it].second.toString()
@@ -58,7 +59,11 @@ internal fun GameDialog(initial: Game, model: Launcher, close: () -> Unit) {
                     OutlinedTextField(height, { height = it }, Modifier.weight(1f), label = { Text("高") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
-                Text("偶数 · 640–3840 × 360–2160", style = MaterialTheme.typography.labelMedium)
+                Text("偶数 · 256–3840 × 256–2160", style = MaterialTheme.typography.labelMedium)
+                Text("默认输入模式")
+                Options(InputMode.entries.map { it.label }, game.inputMode.ordinal) { game = game.copy(inputMode = InputMode.entries[it]) }
+                Text("画面缩放滤波")
+                Options(Scaling.entries.map { it.label }, game.scaling.ordinal) { game = game.copy(scaling = Scaling.entries[it]) }
                 Toggle("自动注入 Unity 窗口参数", game.window) { game = game.copy(window = it) }
                 Toggle("独立 Wine 前缀", game.isolated) { game = game.copy(isolated = it) }
                 Toggle("BepInEx / Doorstop", game.loader) { game = game.copy(loader = it) }
@@ -76,9 +81,10 @@ internal fun GameDialog(initial: Game, model: Launcher, close: () -> Unit) {
         dismissButton = { TextButton(close) { Text("取消") } })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Options(values: List<String>, selected: Int, select: (Int) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         values.forEachIndexed { i, text -> FilterChip(i == selected, { select(i) }, { Text(text) }) }
     }
 }

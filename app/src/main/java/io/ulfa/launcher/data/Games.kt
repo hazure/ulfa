@@ -64,10 +64,21 @@ enum class Api(val label: String, val arg: String) {
     Auto("自动", ""), D3D11("Direct3D 11", "-force-d3d11"), Vulkan("Vulkan", "-force-vulkan"), GL("OpenGL", "-force-glcore")
 }
 
+enum class InputMode(val label: String) {
+    Touch("触控直点鼠标"), Keys("虚拟按键"), Mixed("混合模式")
+}
+
+enum class Scaling(val label: String) {
+    Auto("自动"), Pixel("锐利像素"), Smooth("平滑双线性");
+
+    fun sharp(width: Int, height: Int) = this == Pixel || this == Auto && minOf(width, height) <= 480
+}
+
 data class Game(
     val id: String, val entries: List<UnityEntry>, val selected: Int = 0, val api: Api = Api.Auto,
     val width: Int = 1280, val height: Int = 720, val window: Boolean = true, val isolated: Boolean = false,
-    val loader: Boolean = false, val args: String = "", val dll: String = "", val env: String = ""
+    val loader: Boolean = false, val args: String = "", val dll: String = "", val env: String = "",
+    val inputMode: InputMode = InputMode.Touch, val scaling: Scaling = Scaling.Auto
 ) {
     val entry get() = entries[selected]
     val prefix get() = if (isolated) id else "shared"
@@ -76,6 +87,7 @@ data class Game(
         .put("selected", selected).put("api", api.name).put("width", width).put("height", height)
         .put("window", window).put("isolated", isolated).put("loader", loader)
         .put("args", args).put("dll", dll).put("env", env)
+        .put("inputMode", inputMode.name).put("scaling", scaling.name)
 
     companion object {
         fun decode(o: JSONObject): Game {
@@ -90,7 +102,9 @@ data class Game(
             require(selected in entries.indices)
             return Game(gameId(o.getString("gameId")), entries, selected, Api.valueOf(o.getString("api")),
                 o.getInt("width"), o.getInt("height"), o.getBoolean("window"), o.getBoolean("isolated"),
-                o.getBoolean("loader"), o.getString("args"), o.getString("dll"), o.getString("env"))
+                o.getBoolean("loader"), o.getString("args"), o.getString("dll"), o.getString("env"),
+                InputMode.valueOf(o.optString("inputMode", InputMode.Keys.name)),
+                Scaling.valueOf(o.optString("scaling", Scaling.Auto.name)))
         }
     }
 }

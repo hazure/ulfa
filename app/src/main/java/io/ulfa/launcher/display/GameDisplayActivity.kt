@@ -9,18 +9,24 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.ulfa.launcher.controls.ControlLayoutRepository
 import io.ulfa.launcher.controls.VirtualControlsOverlay
+import io.ulfa.launcher.data.InputMode
+import io.ulfa.launcher.data.Scaling
 import io.ulfa.launcher.runtime.Display
 
 class GameDisplayActivity : ComponentActivity() {
@@ -43,16 +49,49 @@ class GameDisplayActivity : ComponentActivity() {
         setResult(RESULT_OK, result)
         val layout = ControlLayoutRepository(filesDir, field("gameId")).load()
         keys = VKeySocketClient { display.vkey }
-        client = DacDisplayClient(display)
+        client = DacDisplayClient(display, Scaling.valueOf(field("scaling")))
         val view = SurfaceView(this)
+        var area by mutableStateOf<DisplayViewportRect?>(null)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 var leaving by remember { mutableStateOf(false) }
+                var mode by remember { mutableStateOf(InputMode.valueOf(field("inputMode"))) }
+                var scaling by remember { mutableStateOf(client.scaling) }
+                var menu by remember { mutableStateOf(false) }
                 BackHandler { leaving = true }
                 Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                    Box(Modifier.aspectRatio(display.width.toFloat() / display.height)) {
-                        AndroidView({ view }, Modifier.fillMaxSize())
-                        VirtualControlsOverlay(layout, active && !leaving, keys::sendKey, Modifier.fillMaxSize())
+                    AndroidView({ view }, Modifier.fillMaxSize())
+                    val rect = area
+                    if (rect != null && active && !leaving && !menu) key(mode, rect) {
+                        val mouse = if (mode == InputMode.Keys) Modifier else Modifier.touchMouse(rect, keys.outbox)
+                        Box(Modifier.fillMaxSize().then(mouse), contentAlignment = Alignment.Center) {
+                            if (mode != InputMode.Touch) with(LocalDensity.current) {
+                                VirtualControlsOverlay(layout, true, keys::sendKey,
+                                    Modifier.size(rect.width.toFloat().toDp(), rect.height.toFloat().toDp()),
+                                    passEmpty = mode == InputMode.Mixed)
+                            }
+                        }
+                    }
+                    Box(Modifier.align(Alignment.CenterEnd).displayCutoutPadding()) {
+                        Box(Modifier.size(32.dp, 48.dp).clickable(onClickLabel = "输入与缩放") { menu = true },
+                            contentAlignment = Alignment.CenterEnd) {
+                            Box(Modifier.size(10.dp, 34.dp).background(Color.White.copy(alpha = 0.44f), RoundedCornerShape(6.dp)))
+                        }
+                        DropdownMenu(menu, { menu = false }) {
+                            Text("输入模式", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium)
+                            InputMode.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(option.label) },
+                                    trailingIcon = { if (option == mode) Text("✓") },
+                                    onClick = { mode = option; menu = false })
+                            }
+                            HorizontalDivider()
+                            Text("画面缩放滤波", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium)
+                            Scaling.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(option.label) },
+                                    trailingIcon = { if (option == scaling) Text("✓") },
+                                    onClick = { scaling = option; client.scaling = option; menu = false })
+                            }
+                        }
                     }
                 }
                 if (leaving) AlertDialog(onDismissRequest = { leaving = false }, title = { Text("退出游戏？") },
@@ -61,7 +100,7 @@ class GameDisplayActivity : ComponentActivity() {
                     dismissButton = { TextButton(onClick = { leaving = false }) { Text("继续游戏") } })
             }
         }
-        client.start(view.holder) { reason -> runOnUiThread {
+        client.start(view.holder, { rect -> runOnUiThread { area = rect } }) { reason -> runOnUiThread {
             if (reason != null) setResult(RESULT_OK, result.putExtra("failure", reason))
             finish()
         } }

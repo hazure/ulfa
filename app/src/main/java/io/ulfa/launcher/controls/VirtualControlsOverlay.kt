@@ -380,7 +380,8 @@ fun VirtualControlsOverlay(
     layout: ControlLayout,
     enabled: Boolean,
     onKeyEvent: (evdevKey: Int, pressed: Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    passEmpty: Boolean = false
 ) {
     if (!enabled || layout.controls.isEmpty()) return
 
@@ -440,9 +441,10 @@ fun VirtualControlsOverlay(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { canvasSize = it }
-            .pointerInput(layout.id, layout.updatedAt) {
+            .pointerInput(layout.id, layout.updatedAt, passEmpty) {
                 val btnHitPad = 6.dp.toPx()
                 val dirHitPad = 12.dp.toPx()
+                val mouse = mutableSetOf<PointerId>()
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -455,6 +457,10 @@ fun VirtualControlsOverlay(
 
                         for (change in event.changes) {
                             val pid = change.id
+                            if (pid in mouse) {
+                                if (!change.pressed) mouse.remove(pid)
+                                continue
+                            }
                             if (change.pressed) {
                                 val isFreshDown = !change.previousPressed
                                 if (isFreshDown) {
@@ -464,6 +470,10 @@ fun VirtualControlsOverlay(
                                     }
                                     when {
                                         hit == null -> {
+                                            if (passEmpty) {
+                                                mouse.add(pid)
+                                                continue
+                                            }
                                             pointerStartedEmpty.add(pid)
                                         }
                                         hit.type == ControlType.DPAD || hit.type == ControlType.JOYSTICK -> {

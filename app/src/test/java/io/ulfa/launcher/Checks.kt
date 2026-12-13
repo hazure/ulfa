@@ -73,9 +73,9 @@ fun main(args: Array<String>) {
             reject { Session.json(root, game.copy(env = "$key=x"), "s", "") }
         }
         reject { Session.json(root, game.copy(dll = "bad=mode"), "s", "") }
-        Session.size(640, 360); Session.size(3840, 2160)
-        for (w in listOf(638, 641, 3842)) reject { Session.size(w, 900) }
-        for (h in listOf(358, 901, 2162)) reject { Session.size(1600, h) }
+        Session.size(256, 256); Session.size(3840, 2160)
+        for (w in listOf(254, 641, 3842)) reject { Session.size(w, 900) }
+        for (h in listOf(254, 901, 2162)) reject { Session.size(1600, h) }
     }
     for (cold in listOf(true, false)) test("ordered phase / ready gate cold=$cold") {
         val gate = LaunchGate("s", 1600, 900)
@@ -98,12 +98,11 @@ fun main(args: Array<String>) {
     for ((w, h) in listOf(1280 to 720, 1600 to 900, 3840 to 2160)) test("DAC $w x $h stride, offset, size, viewport") {
         DacDisplayClient(Display("s", w, h, "/d", "/k")).use { client ->
             val bytes = w * h * 4L
-            check(client.expectedBytes.toLong() == bytes)
             val frame = JSONObject().put("width", w).put("height", h).put("stride", w * 4).put("hasFd", true).put("format", "BGRA8888")
             client.checkFrame(frame, bytes)
             reject { client.checkFrame(frame, bytes - 1) }
             reject { client.checkFrame(frame.put("width", w + 2), bytes) }
-            reject { client.checkFrame(frame.put("width", w).put("height", h - 2), bytes) }
+            reject { client.checkFrame(frame.put("width", w).put("height", h - 1), bytes) }
             frame.put("height", h).put("offset", 32).put("stride", w * 4 + 4)
             client.checkFrame(frame, bytes + 32 + 4 * h)
             reject { client.checkFrame(frame, bytes) }
@@ -115,14 +114,87 @@ fun main(args: Array<String>) {
                 shm.writeInt(0x12345678)
                 shm.seek(32 + h * stride - 8)
                 shm.writeInt(0x11223344)
-                val pixels = ByteBuffer.allocateDirect(client.expectedBytes)
-                client.readPixels(frame, shm.fd, pixels)
-                check(pixels.remaining() == client.expectedBytes && pixels.getInt(w * 4) == 0x12345678)
-                check(pixels.getInt(client.expectedBytes - 4) == 0x11223344)
+                val pixels = ByteBuffer.allocateDirect(bytes.toInt())
+                client.readFrame(frame, shm.fd).copyPixelsToBuffer(pixels)
+                check(pixels.position() == bytes.toInt() && pixels.getInt(w * 4) == 0x12345678)
+                check(pixels.getInt(bytes.toInt() - 4) == 0x11223344)
+                client.releaseFrame()
             }
-            val viewport = DisplayViewportMapper.computeAspectFitViewport(2400f, 1080f, w.toFloat(), h.toFloat())
-            check(viewport.left == 240f && viewport.height == 1080f)
+            val viewport = DisplayViewportMapper.computeAspectFitViewport(2400, 1080, w, h)
+            check(viewport.left == 240.0 && viewport.height == 1080.0)
         }
+    }
+    test("DAC same session 1280x720 -> 256x384 -> 64x64, Bitmap lifetime and real SHM") {
+        DacDisplayClient(Display("s", 1280, 720, "/d", "/k")).use { client ->
+            RandomAccessFile(File(root, "dynamic"), "rw").use { shm ->
+                val msg = JSONObject().put("hasFd", true).put("format", "RGBA8888")
+                fun frame(w: Int, h: Int): android.graphics.Bitmap {
+                    shm.setLength(w * h * 4L)
+                    msg.put("width", w).put("height", h).put("stride", w * 4)
+                    return client.readFrame(msg, shm.fd).also { check(it.width == w && it.height == h) }
+                }
+                val first = frame(1280, 720)
+                val second = frame(256, 384)
+                check(first.isRecycled && shm.length() == 393216L && second.byteCount == 393216)
+                check(frame(256, 384) === second)
+                shm.setLength(393215)
+                reject { client.readFrame(msg, shm.fd) }
+                check(!second.isRecycled)
+                frame(64, 64)
+                check(second.isRecycled)
+                reject { frame(62, 64) }; reject { frame(64, 62) }
+                client.releaseFrame()
+            }
+        }
+    }
+    test("double aspect fit, normalized corners and black bars") {
+        val area = DisplayViewportMapper.computeAspectFitViewport(2400, 1080, 256, 384)
+        check(area == DisplayViewportRect(840.0, 0.0, 1560.0, 1080.0))
+        check(area.normalize(1200.0, 540.0) == (0.5 to 0.5))
+        check(area.normalize(840.0, 0.0) == (0.0 to 0.0) && area.normalize(1560.0, 1080.0) == (1.0 to 1.0))
+        check(area.normalize(839.99, 200.0) == null && area.normalize(1560.01, 200.0) == null)
+        val wide = DisplayViewportMapper.computeAspectFitViewport(1001, 2200, 1280, 720)
+        check(wide.normalize(512.0, 0.0) == null && wide.normalize(500.5, 1100.0) == (0.5 to 0.5))
+    }
+    test("per-game settings, legacy config, automatic nearest filter at 256x384") {
+        val saved = game.copy(inputMode = InputMode.Mixed, scaling = Scaling.Smooth)
+        check(Game.decode(saved.json()) == saved)
+        val legacy = saved.json().apply { remove("inputMode"); remove("scaling") }
+        check(Game.decode(legacy) == game.copy(inputMode = InputMode.Keys))
+        check(Scaling.Auto.sharp(256, 384) && Scaling.Auto.sharp(960, 480) && !Scaling.Auto.sharp(960, 482))
+        check(!Scaling.Smooth.sharp(256, 384) && Scaling.Pixel.sharp(1920, 1080))
+    }
+    test("touch gestures, pointer NDJSON, keyboard coexistence and reset") {
+        val q = VKeyOutbox()
+        fun next(type: String): JSONObject {
+            val line = checkNotNull(q.poll(0))
+            check(line.endsWith('\n'))
+            return JSONObject(line).also { check(it.getString("type") == type) { line } }
+        }
+        fun button(name: String, state: String) {
+            val msg = next("pointer_button")
+            check(msg.getString("button") == name && msg.getString("state") == state)
+        }
+        val mouse = TouchMouse(DisplayViewportMapper.computeAspectFitViewport(2400, 1080, 256, 384), q, 8.0, 2.0)
+        val one = Contact(1,1200.0,540.0,true)
+        val two = Contact(2,1300.0,540.0,true)
+        mouse.update(listOf(one.copy(x=100.0)), 0); check(q.poll(0) == null)
+        mouse.update(listOf(one), 10); mouse.press()
+        val move = next("pointer_move")
+        check(move.getDouble("x") == 0.5 && move.getDouble("y") == 0.5)
+        button("left", "down")
+        mouse.update(listOf(one.copy(pressed=false)), 120)
+        next("pointer_move"); button("left", "up")
+        mouse.update(listOf(one), 200); mouse.update(listOf(two), 230)
+        mouse.update(listOf(one.copy(pressed=false), two.copy(pressed=false)), 310)
+        next("pointer_move"); next("pointer_move"); button("right", "down"); button("right", "up")
+        mouse.update(listOf(one, two), 410); next("pointer_move")
+        mouse.update(listOf(one.copy(y=520.0),two.copy(y=520.0)), 450)
+        check(next("pointer_scroll").getDouble("dy") == 10.0)
+        mouse.reset(); check(q.poll(0) == null)
+        q.sendKey(30, true); check(next("key").getBoolean("pressed"))
+        q.button("middle", true); button("middle", "down")
+        q.releaseAll(); next("release_all"); check(q.poll(0) == null)
     }
     test("guard excludes UI, foreign UID and caller") {
         fun match(name: String, pid: Int = 7, uid: Int = 2) = RuntimeProcessGuard.matches(pid, uid, 4, 2, "io.ulfa.launcher:game", listOf(name))

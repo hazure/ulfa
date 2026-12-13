@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
                         screen.launch(Intent(this@MainActivity, GameDisplayActivity::class.java)
                             .putExtra("sessionId", d.sessionId).putExtra("gameId", game.id)
                             .putExtra("width", d.width).putExtra("height", d.height)
+                            .putExtra("inputMode", game.inputMode.name).putExtra("scaling", game.scaling.name)
                             .putExtra("socket", d.socket).putExtra("vkey", d.vkey))
                     } catch (e: Exception) {
                         model.stop(d.sessionId, e.message)

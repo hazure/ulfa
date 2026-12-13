@@ -67,5 +67,7 @@ with tempfile.TemporaryDirectory(prefix='ua-', dir=Path(os.environ['PREFIX']) / 
         info = zipfile.ZipInfo('link')
         info.external_attr = 0o120777 << 16
         archive.writestr(info, 'target')
-    run('dalvikvm', '-Xmx768m', '-cp', f'{dex}:{readonly}', 'io.ulfa.launcher.ChecksKt', work,
-        *[Path(p).resolve() for p in sys.argv[1:]])
+    # app_process registers the framework JNI methods used by Bitmap and ColorSpace.
+    subprocess.run(['/system/bin/app_process', '-Xmx768m', work, 'io.ulfa.launcher.ChecksKt', work,
+                    *[Path(p).resolve() for p in sys.argv[1:]]], check=True,
+                   env={**os.environ, 'CLASSPATH': f'{dex}:{readonly}'})
