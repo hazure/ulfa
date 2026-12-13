@@ -30,8 +30,11 @@ internal class Launcher private constructor(private val app: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main = Handler(Looper.getMainLooper())
     private var job: Job? = null
-    private var engine: Engine? = null
-    private var cleanup: Job? = null
+    private var completion: CompletableDeferred<Unit>? = null
+    private var request: Game? = null
+    private var owner: ContainerSessionService? = null
+    var screen by mutableStateOf<GameScreen?>(null)
+        private set
     var games by mutableStateOf(emptyList<Game>())
         private set
     var global by mutableStateOf("")
@@ -50,7 +53,7 @@ internal class Launcher private constructor(private val app: Context) {
         private set
     var phase by mutableStateOf<LaunchPhase?>(null)
         private set
-    var pending by mutableStateOf<Pair<Game, Display>?>(null)
+    var pending by mutableStateOf<GameScreen?>(null)
     var stopping by mutableStateOf(false)
         private set
 
@@ -165,51 +168,52 @@ internal class Launcher private constructor(private val app: Context) {
     fun play(game: Game) = operation(game.entry.title) {
         check(version != null) { "请先导入并校验运行时" }
         val id = UUID.randomUUID().toString()
-        val config = Session.json(root, game, id, global)
-        val current = Engine(root)
-        engine = current
+        val done = CompletableDeferred<Unit>()
+        completion = done
+        request = game
         started = SystemClock.elapsedRealtime()
         sessionId = id
         try {
-            withContext(Dispatchers.IO) {
-                RuntimeProcessGuard.clear(app)
-                current.launch(config, { next -> main.post { if (sessionId == id && !stopping) phase = next } },
-                    { display -> main.post { if (sessionId == id && !stopping) pending = game to display } })
-            }
-        } catch (e: Exception) {
-            if (!stopping) throw e
+            ContainerSessionService.start(app, id)
+            done.await()
         } finally {
-            stopping = true
             pending = null
-            try {
-                cleanup?.join()
-                withContext(Dispatchers.IO) { RuntimeProcessGuard.clear(app) }
-            } finally {
-                sessionId = null
-                engine = null
-                phase = null
-                cleanup = null
-                stopping = false
-            }
+            screen = null
+            sessionId = null
+            request = null
+            completion = null
+            owner = null
+            phase = null
+            stopping = false
             refresh()
         }
     }
 
-    fun stop(id: String, failure: String? = null) {
+    fun claim(id: String, service: ContainerSessionService): Game? {
+        if (sessionId != id || owner != null || stopping) return null
+        owner = service
+        return request
+    }
+
+    fun progress(id: String, next: LaunchPhase) = main.post {
+        if (sessionId == id && !stopping) phase = next
+    }
+
+    fun ready(value: GameScreen) {
+        screen = value
+        pending = value
+    }
+
+    fun ended(id: String, error: Throwable?) {
+        if (sessionId != id) return
+        if (!stopping && error != null) notice = error.message ?: error.javaClass.simpleName
+        completion?.complete(Unit)
+    }
+
+    fun stop(id: String) {
         if (sessionId != id || stopping) return
         stopping = true
         pending = null
-        if (failure != null) notice = "显示连接中断 · $failure"
-        val current = engine
-        cleanup = scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    current?.stop()
-                    RuntimeProcessGuard.clear(app)
-                }
-            } catch (e: Exception) {
-                notice = e.message
-            }
-        }
+        owner?.end() ?: ended(id, null)
     }
 }

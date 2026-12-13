@@ -45,15 +45,89 @@ internal class DacDisplayClient(private val display: Display, @Volatile var scal
     }
 
     @Volatile private var closed = false
-    private val socket = LocalSocket()
+    @Volatile private var socket: LocalSocket? = null
+    private val stop = java.util.concurrent.CountDownLatch(1)
+    private val signal = java.util.concurrent.ArrayBlockingQueue<Unit>(1)
+    private class Target(val holder: SurfaceHolder, val resized: (DisplayViewportRect) -> Unit)
+    private class Frame(val msg: JSONObject, val fd: FileDescriptor) {
+        fun close() { runCatching { Os.close(fd) } }
+    }
+    @Volatile private var target: Target? = null
+    private var queued: Frame? = null
+    @Volatile internal var received = 0L
+        private set
+
+    @Synchronized fun attachSurface(holder: SurfaceHolder, resized: (DisplayViewportRect) -> Unit = {}) {
+        if (closed) return
+        target = Target(holder, resized)
+        signal.offer(Unit)
+    }
+
+    @Synchronized fun detachSurface(holder: SurfaceHolder? = null) {
+        if (holder != null && target?.holder !== holder) return
+        target = null
+        queued?.close()
+        queued = null
+    }
+
+    @Synchronized private fun enqueue(msg: JSONObject, fd: FileDescriptor) {
+        if (target != null && !closed) {
+            queued?.close()
+            queued = Frame(msg, Os.dup(fd))
+            signal.offer(Unit)
+        }
+    }
     private val swap by lazy { ColorMatrixColorFilter(floatArrayOf(
         0f,0f,1f,0f,0f, 0f,1f,0f,0f,0f, 1f,0f,0f,0f,0f, 0f,0f,0f,1f,0f)) }
     private val paint by lazy { Paint(Paint.FILTER_BITMAP_FLAG) }
 
-    fun start(holder: SurfaceHolder, resized: (DisplayViewportRect) -> Unit, ended: (String?) -> Unit) {
-        thread(name = "ULFA-DAC") {
+    fun start() {
+        thread(name = "ULFA-render", isDaemon = true) {
+            var last: java.lang.ref.WeakReference<Target>? = null
+            var format = ""
+            try {
+                while (!closed) {
+                    signal.take()
+                    val (view, frame) = synchronized(this) { (target to queued).also { queued = null } }
+                    try {
+                        if (view == null || view !== target) continue
+                        if (frame != null) {
+                            readFrame(frame.msg, frame.fd)
+                            format = frame.msg.getString("format")
+                        }
+                        if (view !== last?.get()) {
+                            viewport = null
+                            last = java.lang.ref.WeakReference(view)
+                        }
+                        val image = bitmap ?: continue
+                        if (target === view) draw(view, image, format)
+                    } catch (e: Exception) {
+                        android.util.Log.w("ULFA_DAC", "Frame skipped", e)
+                    } finally { frame?.close() }
+                }
+            } finally { releaseFrame() }
+        }
+        thread(name = "ULFA-DAC", isDaemon = true) {
+            var retry = 100L
+            while (!closed) {
+                val before = received
+                try {
+                    LocalSocket().use { connection ->
+                        socket = connection
+                        if (!closed) receive(connection)
+                    }
+                } catch (e: Exception) {
+                    if (!closed) android.util.Log.w("ULFA_DAC", "Resubscribe in ${retry}ms: ${e.message}")
+                } finally { socket = null }
+                if (received != before) retry = 100L
+                if (stop.await(retry, java.util.concurrent.TimeUnit.MILLISECONDS)) break
+                retry = (retry * 2).coerceAtMost(3000L)
+            }
+        }
+    }
+
+    private fun receive(socket: LocalSocket) {
             val pending = ArrayDeque<FileDescriptor>()
-            var failure: String? = null
             try {
                 socket.connect(LocalSocketAddress(display.socket, LocalSocketAddress.Namespace.FILESYSTEM))
                 val sub = JSONObject().put("type", "consumer_subscribe").put("sessionId", display.sessionId)
@@ -85,25 +159,20 @@ internal class DacDisplayClient(private val display: Display, @Volatile var scal
                                     dimension(msg, "width", 3840)
                                     dimension(msg, "height", 2160)
                                 }
-                                "shm_frame" -> if (subscribed) draw(holder, msg, requireNotNull(fd), resized)
+                                "shm_frame" -> if (subscribed) enqueue(msg, requireNotNull(fd))
                             }
                         } finally {
                             if (fd != null) Os.close(fd)
+                            if (fd != null) received++
                         }
                     }
                 }
-            } catch (e: Exception) {
-                failure = e.message ?: e.javaClass.simpleName
             } finally {
                 pending.forEach { runCatching { Os.close(it) } }
-                releaseFrame()
-                runCatching { socket.close() }
-                if (!closed) ended(failure)
             }
-        }
     }
 
-    // The DAC reader owns both allocations, including their teardown on disconnect.
+    // Only the renderer touches pixels. A socket reconnect keeps the last image.
     internal fun releaseFrame() {
         bitmap?.recycle()
         bitmap = null
@@ -138,11 +207,11 @@ internal class DacDisplayClient(private val display: Display, @Volatile var scal
         pixels.rewind()
     }
 
-    private fun draw(holder: SurfaceHolder, msg: JSONObject, fd: FileDescriptor, resized: (DisplayViewportRect) -> Unit) {
-        val image = readFrame(msg, fd)
+    private fun draw(view: Target, image: Bitmap, format: String) {
+        val holder = view.holder
         val filter = if (scaling.sharp(image.width, image.height)) FilterQuality.None else FilterQuality.Low
         paint.isFilterBitmap = filter == FilterQuality.Low
-        paint.colorFilter = if (msg.getString("format") == "RGBA8888") null else swap
+        paint.colorFilter = if (format == "RGBA8888") null else swap
         val canvas = holder.lockCanvas() ?: return
         val area: DisplayViewportRect
         try {
@@ -152,16 +221,18 @@ internal class DacDisplayClient(private val display: Display, @Volatile var scal
         } finally {
             holder.unlockCanvasAndPost(canvas)
         }
-        if (viewport != area) {
+        if (target === view && viewport != area) {
             viewport = area
-            resized(area)
+            view.resized(area)
         }
     }
 
     override fun close() {
         closed = true
-        runCatching { socket.shutdownInput() }
-        socket.close()
+        stop.countDown()
+        detachSurface()
+        signal.offer(Unit)
+        runCatching { socket?.shutdownInput() }
     }
 
     private companion object {

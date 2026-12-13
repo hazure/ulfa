@@ -3,6 +3,11 @@ package io.ulfa.launcher
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.PowerManager
+import android.os.Build
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,24 +45,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val model = Launcher.get(this)
-        val screen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            result.data?.getStringExtra("sessionId")?.let { model.stop(it, result.data?.getStringExtra("failure")) }
-        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 snapshotFlow { model.pending }.collect { request ->
                     if (request == null || model.pending != request) return@collect
                     model.pending = null
-                    val (game, d) = request
-                    if (d.sessionId != model.sessionId || model.stopping) return@collect
+                    if (request !== model.screen || model.stopping) return@collect
                     try {
-                        screen.launch(Intent(this@MainActivity, GameDisplayActivity::class.java)
-                            .putExtra("sessionId", d.sessionId).putExtra("gameId", game.id)
-                            .putExtra("width", d.width).putExtra("height", d.height)
-                            .putExtra("inputMode", game.inputMode.name).putExtra("scaling", game.scaling.name)
-                            .putExtra("socket", d.socket).putExtra("vkey", d.vkey))
+                        startActivity(request.intent(this@MainActivity))
                     } catch (e: Exception) {
-                        model.stop(d.sessionId, e.message)
+                        model.notice = e.message
                     }
                 }
             }
@@ -215,15 +212,44 @@ private fun LaunchPanel(model: Launcher) {
         }
         if (id != null) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (model.stopping) "正在结束会话…" else "已耗时 $elapsed 秒", Modifier.weight(1f))
-            TextButton({ model.stop(id) }, enabled = !model.stopping) { Text("取消启动") }
+            val screen = model.screen
+            if (screen != null) {
+                Button({ model.pending = screen }, enabled = !model.stopping) { Text("返回游戏") }
+            } else TextButton({ model.stop(id) }, enabled = !model.stopping) { Text("取消启动") }
         }
     }
 }
 
 @Composable
 private fun Settings(model: Launcher, idle: Boolean) {
+    val context = LocalContext.current
+    val lifecycle = (context as ComponentActivity).lifecycle
+    val power = context.getSystemService(PowerManager::class.java)
+    fun exempt() = runCatching { power.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
+    var allowed by remember { mutableStateOf(exempt()) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) allowed = exempt() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     var value by rememberSaveable(model.global) { mutableStateOf(model.global) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("后台保活（忽略电池优化）", style = MaterialTheme.typography.titleMedium)
+        Text(if (allowed) "已允许" else "未允许，系统可能暂停后台游戏")
+        if (!allowed) FilledTonalButton({
+            runCatching {
+                context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${context.packageName}")))
+            }.recoverCatching {
+                context.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }.onFailure { model.notice = "请在系统的应用电池设置中允许后台运行" }
+        }) { Text("申请后台保活") }
+        if (Build.VERSION.SDK_INT >= 33) TextButton({
+            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                .onFailure { model.notice = "请在系统设置中开启通知" }
+        }) { Text("会话通知设置") }
+        HorizontalDivider()
         Text("启动环境", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text("全局变量，每行 KEY=value") },
             placeholder = { Text("DXVK_HUD=fps") }, minLines = 3)

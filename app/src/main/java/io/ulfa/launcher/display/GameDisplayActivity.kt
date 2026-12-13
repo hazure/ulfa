@@ -3,6 +3,8 @@ package io.ulfa.launcher.display
 import android.content.Intent
 import android.os.Bundle
 import android.view.SurfaceView
+import android.view.SurfaceHolder
+import io.ulfa.launcher.Launcher
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -27,7 +29,6 @@ import io.ulfa.launcher.controls.ControlLayoutRepository
 import io.ulfa.launcher.controls.VirtualControlsOverlay
 import io.ulfa.launcher.data.InputMode
 import io.ulfa.launcher.data.Scaling
-import io.ulfa.launcher.runtime.Display
 
 class GameDisplayActivity : ComponentActivity() {
     private lateinit var client: DacDisplayClient
@@ -42,20 +43,32 @@ class GameDisplayActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        fun field(name: String) = requireNotNull(intent.getStringExtra(name))
-        val display = Display(field("sessionId"), intent.getIntExtra("width", 0), intent.getIntExtra("height", 0),
-            field("socket"), field("vkey"))
-        val result = Intent().putExtra("sessionId", display.sessionId)
-        setResult(RESULT_OK, result)
-        val layout = ControlLayoutRepository(filesDir, field("gameId")).load()
-        keys = VKeySocketClient { display.vkey }
-        client = DacDisplayClient(display, Scaling.valueOf(field("scaling")))
+        val model = Launcher.get(this)
+        val screen = model.screen
+        if (screen == null || screen.display.sessionId != intent.getStringExtra("sessionId")) {
+            finish()
+            return
+        }
+        val layout = ControlLayoutRepository(filesDir, screen.game.id).load()
+        keys = screen.keys
+        client = screen.client
         val view = SurfaceView(this)
         var area by mutableStateOf<DisplayViewportRect?>(null)
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                client.attachSurface(holder) { rect -> runOnUiThread { if (!isDestroyed) area = rect } }
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = surfaceCreated(holder)
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                client.detachSurface(holder)
+                area = null
+            }
+        })
         setContent {
+            LaunchedEffect(model.screen) { if (model.screen !== screen) finish() }
             MaterialTheme(colorScheme = darkColorScheme()) {
                 var leaving by remember { mutableStateOf(false) }
-                var mode by remember { mutableStateOf(InputMode.valueOf(field("inputMode"))) }
+                var mode by remember { mutableStateOf(screen.game.inputMode) }
                 var scaling by remember { mutableStateOf(client.scaling) }
                 var menu by remember { mutableStateOf(false) }
                 BackHandler { leaving = true }
@@ -97,21 +110,19 @@ class GameDisplayActivity : ComponentActivity() {
                 }
                 if (leaving) AlertDialog(onDismissRequest = { leaving = false }, title = { Text("退出游戏？") },
                     text = { Text("未保存的进度将会丢失。") },
-                    confirmButton = { TextButton(onClick = { finish() }) { Text("结束会话") } },
+                    confirmButton = { TextButton(onClick = { model.stop(screen.display.sessionId); finish() }) { Text("结束会话") } },
                     dismissButton = { TextButton(onClick = { leaving = false }) { Text("继续游戏") } })
             }
         }
-        client.start(view.holder, { rect -> runOnUiThread { area = rect } }) { reason -> runOnUiThread {
-            if (reason != null) setResult(RESULT_OK, result.putExtra("failure", reason))
-            finish()
-        } }
     }
 
     override fun onResume() { super.onResume(); active = true }
-    override fun onPause() { active = false; keys.releaseAll(); super.onPause() }
-    override fun onDestroy() {
-        client.close()
-        keys.close()
-        super.onDestroy()
+    override fun onPause() { active = false; if (::keys.isInitialized) keys.releaseAll(); super.onPause() }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getStringExtra("sessionId") != this.intent.getStringExtra("sessionId")) {
+            setIntent(intent)
+            recreate()
+        }
     }
 }

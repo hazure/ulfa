@@ -259,6 +259,83 @@ fun main(args: Array<String>) {
             }
         }
     }
+    test("session lease: stale stop rejected and wake release exactly once") {
+        var locks = 0
+        val lease = SessionLease("game", { locks++ }, { locks-- })
+        check(locks == 1 && lease.accepts("game") && !lease.accepts("previous"))
+        lease.close(); lease.close()
+        check(locks == 0 && !lease.accepts("game"))
+        check(android.app.Service::class.java.isAssignableFrom(ContainerSessionService::class.java))
+    }
+    test("DAC background drain, cached redraw, socket recovery and input") {
+        val address = LocalSocketAddress(File(root,"dac.sock").path, LocalSocketAddress.Namespace.FILESYSTEM)
+        val keyAddress = LocalSocketAddress(File(root,"keys.sock").path, LocalSocketAddress.Namespace.FILESYSTEM)
+        val updates = java.util.concurrent.LinkedBlockingQueue<DisplayViewportRect>()
+        fun holder(w: Int, h: Int): android.view.SurfaceHolder {
+            val canvas = android.graphics.Canvas(android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888))
+            val cls = android.view.SurfaceHolder::class.java
+            return java.lang.reflect.Proxy.newProxyInstance(cls.classLoader,arrayOf(cls)) { _, method, _ ->
+                if (method.name == "lockCanvas") canvas else null
+            } as android.view.SurfaceHolder
+        }
+        fun viewport() = checkNotNull(updates.poll(4,java.util.concurrent.TimeUnit.SECONDS))
+        fun descriptors() = File("/proc/self/fd").list()!!.size
+        LocalSocket().use { bound -> LocalSocket().use { kb ->
+            bound.bind(address); kb.bind(keyAddress)
+            LocalServerSocket(bound.fileDescriptor).use { server -> LocalServerSocket(kb.fileDescriptor).use { input ->
+                VKeySocketClient { keyAddress.name }.use { keys ->
+                    input.accept().use { keyPeer ->
+                        keyPeer.soTimeout = 3000
+                        val lines = keyPeer.inputStream.bufferedReader()
+                        check(lines.readLine().contains("release_all"))
+                        DacDisplayClient(Display("s",1280,720,address.name,keyAddress.name)).use { dac ->
+                            RandomAccessFile(File(root,"pixels"),"rw").use { shm ->
+                                shm.setLength(256*384*4L)
+                                fun subscribe(): LocalSocket {
+                                    val poll = StructPollfd().apply { fd = bound.fileDescriptor; events = OsConstants.POLLIN.toShort() }
+                                    check(Os.poll(arrayOf(poll),4000)==1)
+                                    val peer=server.accept()
+                                    peer.soTimeout=3000
+                                    check(peer.inputStream.bufferedReader().readLine().contains("consumer_subscribe"))
+                                    peer.outputStream.write("{\"type\":\"ack\"}\n".toByteArray())
+                                    return peer
+                                }
+                                fun frame(peer: LocalSocket) {
+                                    peer.setFileDescriptorsForSend(arrayOf(shm.fd))
+                                    peer.outputStream.write("{\"type\":\"shm_frame\",\"hasFd\":true,\"width\":256,\"height\":384,\"stride\":1024,\"format\":\"RGBA8888\"}\n".toByteArray())
+                                }
+                                val first = holder(256,384)
+                                dac.attachSurface(first) { updates.add(it) }
+                                dac.start()
+                                subscribe().use { peer ->
+                                    frame(peer)
+                                    check(viewport().width==256.0)
+                                    keys.releaseAll(); check(lines.readLine().contains("release_all"))
+                                    dac.detachSurface(first)
+                                    val before = descriptors()
+                                    repeat(150) { frame(peer) }
+                                    val until = System.nanoTime()+4_000_000_000L
+                                    while (dac.received<151 && System.nanoTime()<until) Thread.yield()
+                                    check(dac.received==151L && descriptors()<=before && updates.isEmpty())
+                                    dac.attachSurface(holder(1200,600)) { updates.add(it) }
+                                    dac.detachSurface(first)
+                                    check(viewport().normalize(600.0,300.0)==(0.5 to 0.5))
+                                }
+                                subscribe().use { peer ->
+                                    frame(peer)
+                                    val until=System.nanoTime()+3_000_000_000L
+                                    while (dac.received<152 && System.nanoTime()<until) Thread.yield()
+                                    check(dac.received==152L)
+                                    keys.outbox.move(0.5,0.5);keys.outbox.click("left")
+                                    check(lines.readLine().contains("pointer_move") && lines.readLine().contains("down") && lines.readLine().contains("up"))
+                                }
+                            }
+                        }
+                    }
+                }
+            } }
+        } }
+    }
     test("guard excludes UI, foreign UID and caller") {
         fun match(name: String, pid: Int = 7, uid: Int = 2) = RuntimeProcessGuard.matches(pid, uid, 4, 2, "io.ulfa.launcher:game", listOf(name))
         check(match("io.ulfa.launcher") == null && match("wine", 4) == null && match("wineserver", uid = 1) == null)
