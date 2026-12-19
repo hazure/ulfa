@@ -16,6 +16,23 @@ private class Samples : BackgroundAudioFeed by IdleAudioFeed {
 }
 
 class BackgroundWaveformControllerTest {
+    @Test fun idleSnapshotAndBeatDefaults() {
+        val feed: BackgroundAudioFeed = IdleAudioFeed
+        val snapshot = feed.rawWaveform
+        assertEquals(1024, snapshot.size)
+        assertFalse(feed.isPlayingAudio)
+        assertEquals(120f, feed.bpm, 0f)
+        assertTrue(feed.beatEvents.replayCache.isEmpty())
+        val controller = BackgroundWaveformController()
+        assertTrue(controller.prepare(feed, 511f, 100f, 10f, 1f, false))
+        assertFalse(controller.prepare(feed, 511f, 100f, 10f, 1f, false))
+        assertSame(snapshot, feed.rawWaveform)
+        assertArrayEquals(FloatArray(1024), snapshot, 0f)
+        assertEquals(0L, feed.waveformSeq)
+        assertEquals(0L, controller.searches)
+        assertEquals(BeatEvent(3_000_000_000L, 1f), BeatEvent(3_000_000_000L))
+    }
+
     @Test fun independentGainsAndSafeCoordinates() {
         val u = BackgroundOptions()
         val c = BackgroundWaveformController()

@@ -12,15 +12,18 @@ import kotlin.math.*
 internal class DiagonalMarqueeIconLayer(private val c: DiagonalConveyorController) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private lateinit var paths: Array<Path>
+    private var cachedDiameter = -1f
     private var span = 0f
     fun resize(w: Int, h: Int) {
         span = hypot(w.toFloat(), h.toFloat()) * .5f + c.iconPitchPx
         val d = c.iconSizePx
+        if (d == cachedDiameter) return
         paths = arrayOf(
             extract(MiuixIcons.Home, d, IconAnchorMode.GEOMETRIC_CENTER).asAndroidPath(),
             extract(MiuixIcons.Play, d, IconAnchorMode.OPTICAL_TRIANGLE_CENTER).asAndroidPath(),
             extract(MiuixIcons.Settings, d, IconAnchorMode.GEOMETRIC_CENTER).asAndroidPath()
         )
+        cachedDiameter = d
     }
     fun draw(canvas: Canvas, palette: VisualizerPalette, w: Int, h: Int) {
         if (c.iconPitchPx <= 0f) return

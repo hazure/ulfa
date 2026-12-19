@@ -147,3 +147,9 @@ app/src/
 - 单 `:app`，core 未检出对 feature 的直接 import。对比基线，无新增声明依赖；Miuix / miuix-icons 0.8.0、activity-compose 1.12.2 保持原版。移除 Material3 并排除 Miuix 传递的 material3-window-size-class。未引入 Media3、blur/glass 库或示例音频，assets、res 无差异；菜单与对话框沿用 3a 同窗覆盖层。
 - 两次均经 `heavy.cjs wait/claim`。`./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 成功（2 秒，43 项最新）；另在 testDebugUnitTest 后加 `--rerun` 成功（7 秒，1 项执行、42 项最新）。核对重跑后 XML 时间和用例：基线 5 套件 14 项 → 6 套件 16 项，失败、错误、跳过均 0，新增 AppResult 2 项。完整输出仅见 VFS、platform-tools 与 aapt2 实验选项等环境提示。
 - Debug APK ZIP 校验通过，条目名及 13 个 DEX 未检出 Material3、Material Icons、Media3 对应标识。JUnit 覆盖背景及 AppResult；未运行 Checks.kt main，未实测真机 Unity 运行库安装、游戏归档导入与启动、画面交接、触控映射、保活通知、窗口层级及绘制性能。
+
+## 5 · 背景音频契约与原生矢量缓存
+
+- 复核第 4 步及 refactor/arch-v2 干净起点。明确连续 1024 点 PCM（stride 1）整帧复制后递增 waveformSeq，默认 120f BPM；BeatEvent 携带微秒时间及默认 1f 强度。沿用 isPlayingAudio、无重放 SharedFlow，Idle 复用全零数组、序号 0，无工作线程或节拍订阅。
+- 按直径复用三条原生 Path，尺寸变化仍更新覆盖范围。沿用几何、底部及 Play 水平 0.42 光学锚点、Apache-2.0 的 0.9.4 Home 回移、原图标色和 +0.02 呼吸。波形深色/浅色 alpha 调至 0.075/0.065。
+- heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次成功（81 秒）。XML 6 套件 17 项，失败、错误、跳过均 0；含 Idle 快照、节拍默认值及三种锚点矩阵误差 <0.01 px。已复核差异统计和关键 hunk。VFS、platform-tools 提示沿用前序记录；未实测真机绘制。
