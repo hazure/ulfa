@@ -77,3 +77,11 @@ app/src/
 - 另经同一队列执行 `./gradlew testDebugUnitTest --rerun assembleDebug --offline --console=plain`：8 秒，含脚本约 11.53 秒，1 项实际执行、42 项最新。解析 `app/build/test-results/testDebugUnitTest/*.xml`：5 套件 14 项，失败/错误/跳过均 0。波形性能与保真 3、斜向传送 5、图标 1、波形控制 3、触发器 2；本次 `WAVE_MEAN_MS=0.0401832916`，仅为 JVM 测试输出。
 - 环境提示：VFS 不支持文件监视，platform-tools 未安装，重新配置时报告 aapt2FromMavenOverride 为实验选项。无构建错误。XML 仅覆盖背景；`Checks.kt` 的 main、设备端导入启动、触控和前台通知未由这些 JUnit 测试执行。
 - 扫描脚本已在全量源码和内存样例上运行，样例核对嵌套 when、模板引用、通配导入、未用导入、可变数据类、私有声明和长函数识别。
+
+## 1 · Feature-first 包与数据边界
+
+- 保留四个清单入口及单 app，AppContainer 装配进程级 Launcher；应用壳传入服务启动动作，SessionOwner 表达结束动作。
+- core 拆出 model、data、util、coroutines，游戏库、运行库、启动器偏好通过接口使用；共用主线程监督作用域工厂，每次创建独立作用域。
+- 按 home、games、sessions、settings、background 迁移；共享页面组件归 feature.shared。背景及其测试只替换包名。风险沿用前序记录。
+- heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次通过（65 秒），XML 5 套件 14 项，失败、错误、跳过均 0。主源码包导入图拓扑排序通过；16 个背景源码及测试文件还原包名后与基线一致。
+- 服务中旧通知 API 弃用、冗余空判断仅记录。未执行设备端导入启动、触控、通知和 Checks.kt main。

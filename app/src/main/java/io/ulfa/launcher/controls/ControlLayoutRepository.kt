@@ -1,7 +1,7 @@
 package io.ulfa.launcher.controls
 
-import io.ulfa.launcher.data.atomicText
-import io.ulfa.launcher.data.gameId
+import io.ulfa.launcher.core.util.atomicText
+import io.ulfa.launcher.core.util.gameId
 import java.io.File
 
 class ControlLayoutRepository(root: File, id: String) {

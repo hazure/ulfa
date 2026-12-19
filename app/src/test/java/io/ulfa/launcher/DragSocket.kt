@@ -9,7 +9,7 @@ import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
-import io.ulfa.launcher.display.*
+import io.ulfa.launcher.feature.sessions.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.cancel

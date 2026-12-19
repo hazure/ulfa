@@ -17,8 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import io.ulfa.launcher.*
-import io.ulfa.launcher.data.Game
+import io.ulfa.launcher.feature.shared.*
+import io.ulfa.launcher.core.model.Game
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -168,7 +168,7 @@ class ControlLayoutEditorActivity : ComponentActivity() {
 
 @Composable
 internal fun EmbeddedEditor(game: Game, parent: BackMotion, dismiss: () -> Unit) {
-    val activity = LocalContext.current as MainActivity
+    val activity = LocalContext.current as ComponentActivity
     val repo = remember(game.id) { ControlLayoutRepository(activity.filesDir, game.id) }
     val initial = remember(repo) { repo.load() }
     val motion = rememberMotion()

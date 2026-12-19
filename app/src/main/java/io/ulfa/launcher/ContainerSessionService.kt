@@ -1,43 +1,24 @@
 package io.ulfa.launcher
 
+import io.ulfa.launcher.app.AppContainer
+import io.ulfa.launcher.core.coroutines.mainSupervisorScope
+import io.ulfa.launcher.display.GameDisplayActivity
 import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
-import io.ulfa.launcher.data.Game
-import io.ulfa.launcher.display.*
-import io.ulfa.launcher.runtime.Display
-import io.ulfa.launcher.runtime.Engine
-import io.ulfa.launcher.runtime.RuntimeProcessGuard
-import io.ulfa.launcher.runtime.Session
+import io.ulfa.launcher.core.model.Game
+import io.ulfa.launcher.feature.sessions.*
+import io.ulfa.launcher.core.data.Engine
+import io.ulfa.launcher.core.data.RuntimeProcessGuard
+import io.ulfa.launcher.core.data.Session
 import kotlinx.coroutines.*
-import java.io.Closeable
 
-internal class GameScreen(val game: Game, val display: Display) : Closeable {
-    val client = DacDisplayClient(display, game.scaling)
-    val keys = VKeySocketClient { display.vkey }
-    fun intent(context: Context) = Intent(context, GameDisplayActivity::class.java)
-        .putExtra("sessionId", display.sessionId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    override fun close() {
-        client.close()
-        keys.close()
-    }
-}
+internal fun GameScreen.intent(context: Context) = Intent(context, GameDisplayActivity::class.java)
+    .putExtra("sessionId", display.sessionId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-internal class SessionLease(val id: String, acquire: () -> Unit, private val release: () -> Unit) : Closeable {
-    init { acquire() }
-    private var open = true
-    fun accepts(value: String?) = open && id == value
-    override fun close() {
-        if (open) {
-            open = false
-            release()
-        }
-    }
-}
-
-class ContainerSessionService : Service() {
+class ContainerSessionService : Service(), SessionOwner {
     companion object {
         private const val CHANNEL = "container"
         private const val STOP = "io.ulfa.launcher.END"
@@ -48,7 +29,7 @@ class ContainerSessionService : Service() {
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = mainSupervisorScope()
     private var lease: SessionLease? = null
     private var engine: Engine? = null
     private var current: GameScreen? = null
@@ -73,7 +54,7 @@ class ContainerSessionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getStringExtra("sessionId")
-        val model = Launcher.get(this)
+        val model = AppContainer.get(this)
         if (intent?.action == STOP) {
             if (lease?.accepts(id) == true) model.stop(requireNotNull(id))
             if (engine == null) stopSelf(startId)
@@ -130,7 +111,7 @@ class ContainerSessionService : Service() {
         return START_NOT_STICKY
     }
 
-    internal fun end() {
+    override fun end() {
         val session = engine ?: return
         if (cleanup == null) cleanup = scope.launch(Dispatchers.IO) {
             session.stop()

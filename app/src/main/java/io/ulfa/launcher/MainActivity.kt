@@ -1,5 +1,14 @@
 package io.ulfa.launcher
 
+import io.ulfa.launcher.app.AppContainer
+import io.ulfa.launcher.core.model.Appearance
+import io.ulfa.launcher.core.model.LauncherOptions
+import io.ulfa.launcher.feature.games.*
+import io.ulfa.launcher.feature.home.Dashboard
+import io.ulfa.launcher.feature.sessions.Launcher
+import io.ulfa.launcher.feature.sessions.LaunchPanel
+import io.ulfa.launcher.feature.settings.*
+import io.ulfa.launcher.feature.shared.*
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
@@ -45,9 +54,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.ulfa.launcher.controls.EmbeddedEditor
-import io.ulfa.launcher.data.Game
-import io.ulfa.launcher.ui.background.Mark
-import io.ulfa.launcher.ui.background.UlfaRhythmBackground
+import io.ulfa.launcher.core.model.Game
+import io.ulfa.launcher.feature.background.Mark
+import io.ulfa.launcher.feature.background.UlfaRhythmBackground
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
@@ -60,7 +69,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val model = Launcher.get(this)
+        val model = AppContainer.get(this)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 snapshotFlow { model.pending }.collect { request ->
@@ -90,8 +99,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
-internal val DeviceDensity = staticCompositionLocalOf { Density(1f) }
 
 @Composable
 private fun LauncherTheme(options: LauncherOptions, content: @Composable () -> Unit) {
@@ -136,8 +143,6 @@ private fun LauncherTheme(options: LauncherOptions, content: @Composable () -> U
 }
 
 internal enum class Page(val title: String) { Home("ULFA"), Games("游戏"), Preferences("设置"), Theme("主题设置") }
-
-internal class SystemAccess(val exempt: Boolean, val notified: Boolean, val battery: () -> Unit, val notifications: () -> Unit)
 
 @Composable
 private fun systemAccess(model: Launcher): SystemAccess {
@@ -248,7 +253,7 @@ private fun LauncherRoot(model: Launcher) {
                                 if (filtered.isEmpty()) item("empty") { Box(Modifier.animateItem()) { Swap(model.games.isEmpty()) { EmptyGames(it) } } }
                                 items(filtered, key = { it.id }) { game ->
                                     Box(Modifier.animateItem(placementSpec = Motion.springSpec())) {
-                                        GameCard(game, model, { edit = game }, { remove = game }) { editor = game }
+                                        GameCard(game, model, ContainerSessionService::start, { edit = game }, { remove = game }) { editor = game }
                                     }
                                 }
                             }
@@ -262,7 +267,7 @@ private fun LauncherRoot(model: Launcher) {
     CompositionLocalProvider(LocalParentMotion provides root) {
     Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
       UlfaRhythmBackground(LocalContext.current as MainActivity, mark, MiuixTheme.colorScheme.background.red < .5f,
-          prefs.background.value, isGameSessionForeground = model.pending != null)
+          model.background.value, isGameSessionForeground = model.pending != null)
       Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
       MotionLayer(root, Modifier.fillMaxSize()) {
         Box(theme?.behind(Modifier.fillMaxSize())?.graphicsLayer { alpha = if (theme.reveal == 0f) 0f else 1f } ?: Modifier.fillMaxSize()) {

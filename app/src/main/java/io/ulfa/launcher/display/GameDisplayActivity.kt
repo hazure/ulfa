@@ -4,7 +4,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.SurfaceView
 import android.view.SurfaceHolder
-import io.ulfa.launcher.Launcher
+import io.ulfa.launcher.app.AppContainer
+import io.ulfa.launcher.feature.sessions.*
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -27,8 +28,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.ulfa.launcher.controls.ControlLayoutRepository
 import io.ulfa.launcher.controls.VirtualControlsOverlay
-import io.ulfa.launcher.data.InputMode
-import io.ulfa.launcher.data.Scaling
+import io.ulfa.launcher.core.model.InputMode
+import io.ulfa.launcher.core.model.Scaling
 
 class GameDisplayActivity : ComponentActivity() {
     private lateinit var client: DacDisplayClient
@@ -43,7 +44,7 @@ class GameDisplayActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        val model = Launcher.get(this)
+        val model = AppContainer.get(this)
         val screen = model.screen
         if (screen == null || screen.display.sessionId != intent.getStringExtra("sessionId")) {
             finish()

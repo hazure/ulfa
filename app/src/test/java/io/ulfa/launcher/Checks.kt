@@ -1,5 +1,8 @@
 package io.ulfa.launcher
 
+import io.ulfa.launcher.core.util.*
+import io.ulfa.launcher.feature.games.visibleGames
+import io.ulfa.launcher.feature.shared.*
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
@@ -10,9 +13,9 @@ import androidx.compose.runtime.MonotonicFrameClock
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import io.ulfa.launcher.controls.ControlLayoutRepository
-import io.ulfa.launcher.data.*
-import io.ulfa.launcher.display.*
-import io.ulfa.launcher.runtime.*
+import io.ulfa.launcher.core.model.*
+import io.ulfa.launcher.feature.sessions.*
+import io.ulfa.launcher.core.data.*
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
@@ -489,7 +492,7 @@ fun main(args: Array<String>) {
         sums.writeText(broken); reject { RuntimeInstaller.updateSums(sample) }; check(sums.readText() == broken)
     }
     test("rotate, read and clear both runtime logs") {
-        val log = io.ulfa.launcher.logging.RuntimeLog(root)
+        val log = io.ulfa.launcher.core.util.RuntimeLog(root)
         log.drain("first run".byteInputStream())
         log.rotate()
         log.drain("second run".byteInputStream())
