@@ -92,3 +92,10 @@ app/src/
 - AppContainer 持有应用 SupervisorJob 作用域，注入 DispatcherProvider，运行库目录检查移入 IO；保留流和游标的 use 及临时目录 finally。启动器、服务与画面交接重抛取消异常。背景监听绑定生命周期。触控用下标遍历事件，按布局和尺寸复用边界表。
 - python scripts/refactor_scan.py：主源码非空断言、GlobalScope、可变数据类均 0。heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次成功（39 秒），XML 6 套件 16 项，失败、错误、跳过均 0，新增取消传播和错误提示测试。已核查差异及关键 hunk。
 - 旧通知 API、冗余空判断、VFS 和 platform-tools 提示沿用前序记录。设备端导入、启动、触控、通知和 Checks.kt main 未执行。
+
+## 2b · 页面 ViewModel 与单向状态流
+
+- 复核 2a 记录及 refactor/arch-v2 干净起点。首页、游戏、设置（含主题子页）通过 ViewModelProvider 注入 DispatcherProvider，私有 MutableStateFlow 用 update/copy 更新，asStateFlow 只读暴露。搜索与排序由 SavedStateHandle 恢复。
+- Launcher 保留进程级会话所有权，发布只读 LauncherState。提示和错误、画面导航走 SharedFlow，RESUMED 时核对并消费待交接画面，停止及结束清空请求。日志通过动作关闭。
+- heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次通过（35 秒），XML 6 套件 16 项，失败、错误、跳过均 0。已复核差异统计及状态、交接关键 hunk。
+- 沿用旧通知 API、冗余空判断、VFS 和 platform-tools 提示。JUnit 覆盖背景与 AppResult；页面重建、设备端导入启动、画面交接、触控、通知及 Checks.kt main 未实测。

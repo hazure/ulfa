@@ -1,6 +1,6 @@
 package io.ulfa.launcher.feature.settings
 
-import io.ulfa.launcher.core.data.PreferencesRepository
+import io.ulfa.launcher.core.model.LauncherOptions
 import io.ulfa.launcher.core.model.Appearance
 import io.ulfa.launcher.feature.sessions.Launcher
 import io.ulfa.launcher.feature.shared.*
@@ -55,20 +55,19 @@ private fun LinkRow(icon: ImageVector, title: String, summary: String? = null, e
 }
 
 @Composable
-internal fun SettingsPage(model: Launcher, access: SystemAccess, install: () -> Unit,
+internal fun SettingsPage(model: Launcher, prefs: SettingsViewModel, o: LauncherOptions, access: SystemAccess, install: () -> Unit,
     theme: () -> Unit, tuning: () -> Unit, environment: () -> Unit, verify: () -> Unit) {
-    val idle = model.busy == null
-    val prefs = model.preferences
-    val o = prefs.value
+    val state by model.state.collectAsState()
+    val idle = state.busy == null
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Group("外观") { LinkRow(MiuixIcons.Theme, "主题设置", action = theme) }
         Group("背景动效") { BackgroundSettings(model.background) }
         Group("运行库") {
             LinkRow(MiuixIcons.Import, "导入运行库", "完整包或四文件增量包", idle, install)
-            LinkRow(MiuixIcons.Scan, "校验运行库完整性", model.version?.let { "ULFAlib $it" } ?: "尚未就绪", idle, verify)
+            LinkRow(MiuixIcons.Scan, "校验运行库完整性", state.version?.let { "ULFAlib $it" } ?: "尚未就绪", idle, verify)
             LinkRow(MiuixIcons.File, "查看运行日志", "ulfa.log", idle) { model.readLogs() }
             LinkRow(MiuixIcons.Delete, "清空日志", "本次和上次运行记录", idle) { model.clearLogs() }
-            InfoLine(MiuixIcons.Folder, "本地存储", model.storage)
+            InfoLine(MiuixIcons.Folder, "本地存储", state.storage)
         }
         Group("默认容器参数") {
             ChoiceRow(InputMode.entries.map { it.label }, o.input.ordinal, "默认输入模式", summary = "用于新导入的游戏",
@@ -89,8 +88,7 @@ private fun Setting(icon: ImageVector, title: String, note: String, checked: Boo
 }
 
 @Composable
-internal fun ThemeSettings(prefs: PreferencesRepository) {
-    val o = prefs.value
+internal fun ThemeSettings(prefs: SettingsViewModel, o: LauncherOptions) {
     val c = MiuixTheme.colorScheme
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

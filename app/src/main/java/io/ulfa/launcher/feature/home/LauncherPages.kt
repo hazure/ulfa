@@ -18,19 +18,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.ulfa.launcher.feature.sessions.Launcher
+import io.ulfa.launcher.feature.sessions.LauncherState
+import io.ulfa.launcher.feature.sessions.GameScreen
 import io.ulfa.launcher.feature.sessions.elapsedSeconds
 import io.ulfa.launcher.feature.shared.*
 
 // Probe on a worker thread with its own tiny surface; never attach to the game's EGL context.
-private fun renderer(): String {
+internal fun renderer(): String {
     val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, null, 0, null, 0)) return "GPU 未知"
     var context = EGL14.EGL_NO_CONTEXT
@@ -57,14 +57,13 @@ private fun renderer(): String {
 }
 
 @Composable
-internal fun Dashboard(model: Launcher, access: SystemAccess, install: () -> Unit) {
+internal fun Dashboard(model: LauncherState, gpu: String, showGame: (GameScreen) -> Unit, access: SystemAccess, install: () -> Unit) {
     val c = MiuixTheme.colorScheme
     val screen = model.screen
     val version = model.version
     val active = screen != null && !model.stopping
     val context = LocalContext.current
     val appVersion = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
-    val gpu by produceState("读取 GPU…") { value = withContext(model.dispatchers.io) { renderer() } }
     val id = model.sessionId
     val elapsed by elapsedSeconds(model, id)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -83,7 +82,7 @@ internal fun Dashboard(model: Launcher, access: SystemAccess, install: () -> Uni
         val hero by animateColorAsState(if (active) lerp(c.primary, Color(0xFF6442EB), .48f) else c.primary, Motion.springSpec())
         Box(Modifier.fillMaxWidth().pressMotion(active || missing).clip(RoundedCornerShape(26.dp)).background(hero)
             .clickable(enabled = active || missing) {
-                if (active) model.pending = screen else if (missing) install()
+                if (active) showGame(screen) else if (missing) install()
             }) {
             Swap(active, Modifier.align(Alignment.BottomEnd).offset(20.dp, 22.dp)) { Icon(if (it) MiuixIcons.Play else MiuixIcons.Layers, null,
                 Modifier.size(148.dp), tint = c.onPrimary.copy(.17f)) }

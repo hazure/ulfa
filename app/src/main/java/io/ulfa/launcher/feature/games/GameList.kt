@@ -25,8 +25,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import android.content.Context
-import io.ulfa.launcher.feature.sessions.Launcher
+import io.ulfa.launcher.feature.sessions.LauncherState
+import io.ulfa.launcher.feature.sessions.GameScreen
 import io.ulfa.launcher.feature.shared.*
 
 @Composable
@@ -64,7 +64,7 @@ internal fun EmptyGames(empty: Boolean) {
 }
 
 @Composable
-internal fun GameCard(game: Game, model: Launcher, start: (Context, String) -> Unit, edit: () -> Unit, remove: () -> Unit, layout: () -> Unit) {
+internal fun GameCard(game: Game, model: LauncherState, start: () -> Unit, showGame: (GameScreen) -> Unit, edit: () -> Unit, remove: () -> Unit, layout: () -> Unit) {
     val c = MiuixTheme.colorScheme
     val idle = model.busy == null
     val screen = model.screen?.takeIf { it.game.id == game.id && !model.stopping }
@@ -83,7 +83,7 @@ internal fun GameCard(game: Game, model: Launcher, start: (Context, String) -> U
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoundAction(MiuixIcons.Play, if (screen != null) "返回游戏" else "启动游戏", screen != null || idle && model.version != null,
-                    { if (screen == null) model.play(game, start) else model.pending = screen }, primary = true)
+                    { if (screen == null) start() else showGame(screen) }, primary = true)
                 RoundAction(MiuixIcons.Tune, "单游戏配置", idle, edit)
                 RoundAction(MiuixIcons.GridView, "虚拟按键布局", idle, layout)
             }

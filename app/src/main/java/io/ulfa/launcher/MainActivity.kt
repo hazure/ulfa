@@ -51,6 +51,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import io.ulfa.launcher.feature.home.HomeViewModel
+import io.ulfa.launcher.feature.sessions.LauncherState
+import kotlinx.coroutines.flow.collectLatest
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -72,33 +79,42 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val model = AppContainer.get(this)
+        val dispatchers = AppContainer.dispatchers
+        val pages = ViewModelProvider(this, viewModelFactory {
+            initializer { HomeViewModel(dispatchers) }
+            initializer { GamesViewModel(createSavedStateHandle(), model.state, dispatchers) }
+            initializer { SettingsViewModel(model.preferences, dispatchers) }
+        })
+        val home = pages[HomeViewModel::class.java]
+        val games = pages[GamesViewModel::class.java]
+        val settings = pages[SettingsViewModel::class.java]
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                snapshotFlow { model.pending }.collect { request ->
-                    if (request == null || model.pending != request) return@collect
-                    model.pending = null
-                    if (request !== model.screen || model.stopping) return@collect
+                model.navigation.collect { request ->
+                    if (request == null || !model.claimScreen(request)) return@collect
                     try {
                         startActivity(request.intent(this@MainActivity))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        model.notice = e.message
+                        model.notifyUser(e.message)
                     }
                 }
             }
         }
         val play = cold.take(intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER),
-            savedInstanceState != null, model.sessionId != null || model.pending != null)
+            savedInstanceState != null, model.state.value.sessionId != null || model.state.value.pending != null)
         setContent {
-            val o = model.preferences.value
+            val state by model.state.collectAsState()
+            val preferences by settings.state.collectAsState()
+            val o = preferences.options
             var intro by remember { mutableStateOf(play) }
             LauncherTheme(o) {
-                LauncherRoot(model)
-                if (intro && model.sessionId == null) CompositionLocalProvider(LocalDensity provides DeviceDensity.current) {
+                LauncherRoot(model, state, home, games, settings, o)
+                if (intro && state.sessionId == null) CompositionLocalProvider(LocalDensity provides DeviceDensity.current) {
                     StartupMark(o.appearance == Appearance.Dark || o.appearance == Appearance.System && isSystemInDarkTheme()) { intro = false }
                 }
-                LaunchedEffect(model.sessionId) { if (model.sessionId != null) intro = false }
+                LaunchedEffect(state.sessionId) { if (state.sessionId != null) intro = false }
             }
         }
     }
@@ -170,7 +186,7 @@ private fun systemAccess(model: Launcher): SystemAccess {
     fun open(intent: Intent) {
         runCatching { activity.startActivity(intent) }.recoverCatching {
             activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
-        }.onFailure { model.notice = "请在系统设置中打开 ULFA 应用详情" }
+        }.onFailure { model.notifyUser("请在系统设置中打开 ULFA 应用详情") }
     }
     return SystemAccess(allowed, notifications, {
         open(if (allowed) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
@@ -182,13 +198,12 @@ private fun systemAccess(model: Launcher): SystemAccess {
 }
 
 @Composable
-private fun LauncherRoot(model: Launcher) {
-    val prefs = model.preferences
-    val options = prefs.value
+private fun LauncherRoot(model: Launcher, state: LauncherState, dashboard: HomeViewModel,
+    games: GamesViewModel, prefs: SettingsViewModel, options: LauncherOptions) {
+    val library by games.state.collectAsState()
+    val (query, descending, filtered) = library
     val access = systemAccess(model)
     var page by rememberSaveable { mutableStateOf(Page.Home) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var descending by rememberSaveable { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Game?>(null) }
     var editor by remember { mutableStateOf<Game?>(null) }
     var runtimeAction by remember { mutableStateOf<String?>(null) }
@@ -197,19 +212,21 @@ private fun LauncherRoot(model: Launcher) {
     var tuning by remember { mutableStateOf(false) }
     var environment by remember { mutableStateOf(false) }
     val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { query = ""; page = Page.Games; model.install(it, ImportTarget.Game) }
+        uri?.let { games.search(""); page = Page.Games; model.install(it, ImportTarget.Game) }
     }
     val runtimePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { model.install(it, ImportTarget.Runtime) }
     }
-    val idle = model.busy == null
+    val idle = state.busy == null
     val addGame = { gamePicker.launch(arrayOf("*/*")) }
     val addRuntime = { runtimeAction = "导入运行库" }
     val snacks = remember { SnackbarHostState() }
-    LaunchedEffect(model.notice) {
-        model.notice?.let { text ->
-            snacks.showSnackbar(text, "知道了", duration = SnackbarDuration.Long)
-            if (model.notice == text) model.notice = null
+    LaunchedEffect(model) {
+        model.notices.collectLatest { text ->
+            if (text != null) {
+                snacks.showSnackbar(text, "知道了", duration = SnackbarDuration.Long)
+                model.notifyUser(null)
+            }
         }
     }
     val base = if (page == Page.Theme) Page.Preferences else page
@@ -223,22 +240,21 @@ private fun LauncherRoot(model: Launcher) {
     val tab = key(base != Page.Home) { rememberMotion(false) }
     val theme = if (page == Page.Theme) rememberMotion() else null
     val overlay = edit != null || remove != null || tuning || environment || runtimeAction != null ||
-        model.logs != null || stop != null || editor != null
+        state.logs != null || stop != null || editor != null
     val home = { page = Page.Home }
     val previous = { page = Page.Preferences }
     tab.BindBack(base != Page.Home && theme == null && !overlay, pop = home)
     theme?.BindBack(!overlay, pop = previous)
-    val filtered = remember(model.games, query, descending) { lookupGames(model.games, query, descending) }
     val lists = Page.entries.map { key(it) { rememberLazyListState() } }
     LaunchedEffect(query, descending) { lists[Page.Games.ordinal].scrollToItem(0) }
     val layer = rememberGraphicsLayer()
     val backdrop = remember(layer) { LauncherBackdrop(layer) }
     val clearance = if (options.floating) 102.dp else 80.dp
     val quick: () -> Unit = {
-        val id = model.sessionId
+        val id = state.sessionId
         when {
             id != null -> stop = id
-            model.version == null -> addRuntime()
+            state.version == null -> addRuntime()
             else -> addGame()
         }
     }
@@ -249,25 +265,25 @@ private fun LauncherRoot(model: Launcher) {
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 86.dp,
                             bottom = when (current) { Page.Theme -> 36.dp; Page.Games -> clearance + 80.dp; else -> clearance + 12.dp }),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (!idle && model.screen == null) item("progress") { Box(Modifier.animateItem()) { LaunchPanel(model) } }
+                        if (!idle && state.screen == null) item("progress") { Box(Modifier.animateItem()) { LaunchPanel(state, model::stop) } }
                         when (current) {
-                            Page.Home -> item("overview") { Box(Modifier.animateItem()) { Dashboard(model, access, addRuntime) } }
+                            Page.Home -> item("overview") { Box(Modifier.animateItem()) { Dashboard(state, dashboard.state.collectAsState().value.gpu, model::showGame, access, addRuntime) } }
                             Page.Games -> {
-                                item("search") { GameSearch(query, { query = it }, idle, addGame, descending) { descending = !descending } }
+                                item("search") { GameSearch(query, games::search, idle, addGame, descending, games::sort) }
                                 when (filtered) {
                                     LookupState.EmptyLibrary, LookupState.NoMatch -> item("empty") {
                                         Box(Modifier.animateItem()) { Swap(filtered == LookupState.EmptyLibrary) { EmptyGames(it) } }
                                     }
                                     is LookupState.Matches -> items(filtered.games, key = { it.id }) { game ->
                                         Box(Modifier.animateItem(placementSpec = Motion.springSpec())) {
-                                            GameCard(game, model, ContainerSessionService::start, { edit = game }, { remove = game }) { editor = game }
+                                            GameCard(game, state, { model.play(game, ContainerSessionService::start) }, model::showGame, { edit = game }, { remove = game }) { editor = game }
                                         }
                                     }
                                 }
                             }
-                            Page.Preferences -> item { SettingsPage(model, access, addRuntime,
+                            Page.Preferences -> item { SettingsPage(model, prefs, options, access, addRuntime,
                                 { page = Page.Theme }, { tuning = true }, { environment = true }, { runtimeAction = "校验运行库" }) }
-                            Page.Theme -> item { ThemeSettings(prefs) }
+                            Page.Theme -> item { ThemeSettings(prefs, options) }
                         }
                     }
     }
@@ -275,7 +291,7 @@ private fun LauncherRoot(model: Launcher) {
     CompositionLocalProvider(LocalParentMotion provides root) {
     Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
       UlfaRhythmBackground(LocalContext.current as MainActivity, mark, MiuixTheme.colorScheme.background.red < .5f,
-          model.background.value, isGameSessionForeground = model.pending != null)
+          model.background.value, isGameSessionForeground = state.pending != null)
       Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
       MotionLayer(root, Modifier.fillMaxSize()) {
         Box(theme?.behind(Modifier.fillMaxSize())?.graphicsLayer { alpha = if (theme.reveal == 0f) 0f else 1f } ?: Modifier.fillMaxSize()) {
@@ -299,9 +315,9 @@ private fun LauncherRoot(model: Launcher) {
                     }) { body(current) }
                 }
             }
-            Header(base, model, backdrop, options, home, quick)
-            LauncherNavigation(base, { if (!tab.returning) page = it }, options, backdrop, model.games.size,
-                model.sessionId != null, Modifier.align(Alignment.BottomCenter))
+            Header(base, state, backdrop, options, home, quick)
+            LauncherNavigation(base, { if (!tab.returning) page = it }, options, backdrop, state.games.size,
+                state.sessionId != null, Modifier.align(Alignment.BottomCenter))
             AnimatedVisibility(base == Page.Games && !hideFab, Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = clearance),
                 enter = Motion.enter, exit = Motion.exit) {
                 RoundAction(MiuixIcons.Add, "导入游戏", idle, addGame, primary = true, size = 56.dp)
@@ -315,7 +331,7 @@ private fun LauncherRoot(model: Launcher) {
             Box(theme.front(theme.edge(Modifier.fillMaxSize(), options.edge && !overlay, pop = previous))
                 .background(if (theme.reveal > 0f) MiuixTheme.colorScheme.background else Color.Transparent)) {
                 Box(Modifier.fillMaxSize().recordBackdrop(glass, options)) { body(Page.Theme) }
-                Header(Page.Theme, model, glass, options, { theme.close(previous) }, quick)
+                Header(Page.Theme, state, glass, options, { theme.close(previous) }, quick)
             }
         }
       }
@@ -329,7 +345,7 @@ private fun LauncherRoot(model: Launcher) {
             { TextButton({ close { runtimeAction = null } }) { Text("取消") } })
     }
     if (environment) {
-        var value by rememberSaveable { mutableStateOf(model.global) }
+        var value by rememberSaveable { mutableStateOf(state.global) }
         MotionDialog({ environment = false }, title = { Text("启动环境") }, text = {
             OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text("每行 KEY=value") },
                 placeholder = { Text("DXVK_HUD=fps") }, minLines = 3, maxLines = 10)
@@ -337,16 +353,16 @@ private fun LauncherRoot(model: Launcher) {
             dismissButton = { TextButton({ close { environment = false } }) { Text("取消") } })
     }
     stop?.let { id ->
-        if (id == model.sessionId) Confirm("结束会话？", "未保存的游戏进度将丢失。", "结束", { stop = null }) {
+        if (id == state.sessionId) Confirm("结束会话？", "未保存的游戏进度将丢失。", "结束", { stop = null }) {
             model.stop(id)
         } else LaunchedEffect(id) { stop = null }
     }
     remove?.let { game -> Confirm("删除 ${game.entry.title}？", "将删除游戏、配置和按键布局，保留 Wine 前缀及其中的存档。",
         "删除", { remove = null }) { model.remove(game) } }
-    model.logs?.let { text ->
-        MotionDialog({ model.logs = null }, title = { Text("运行日志 · 末尾片段") }, text = {
+    state.logs?.let { text ->
+        MotionDialog({ model.dismissLogs() }, title = { Text("运行日志 · 末尾片段") }, text = {
             SelectionContainer { Text(text, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace) }
-        }, confirmButton = { TextButton({ close { model.logs = null } }) { Text("关闭") } })
+        }, confirmButton = { TextButton({ close { model.dismissLogs() } }) { Text("关闭") } })
     }
       }
     }

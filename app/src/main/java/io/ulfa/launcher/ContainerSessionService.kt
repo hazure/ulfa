@@ -86,7 +86,7 @@ class ContainerSessionService : Service(), SessionOwner {
                                 model.ready(screen)
                                 runCatching { foreground(game, id) }.onFailure {
                                     if (it is CancellationException) throw it
-                                    model.notice = it.message
+                                    model.notifyUser(it.message)
                                 }
                             }
                         }

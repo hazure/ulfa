@@ -20,7 +20,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.ulfa.launcher.feature.shared.*
 
 @Composable
-internal fun elapsedSeconds(model: Launcher, id: String?) = produceState(0L, id) {
+internal fun elapsedSeconds(model: LauncherState, id: String?) = produceState(0L, id) {
     while (id != null) {
         value = (SystemClock.elapsedRealtime() - model.started) / 1000
         delay(1000)
@@ -28,7 +28,7 @@ internal fun elapsedSeconds(model: Launcher, id: String?) = produceState(0L, id)
 }
 
 @Composable
-internal fun LaunchPanel(model: Launcher) {
+internal fun LaunchPanel(model: LauncherState, stop: (String) -> Unit) {
     val id = model.sessionId
     val phase = model.phase
     val elapsed by elapsedSeconds(model, id)
@@ -43,7 +43,7 @@ internal fun LaunchPanel(model: Launcher) {
         } }
         if (id != null) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (model.stopping) "正在结束会话…" else "已耗时 $elapsed 秒", Modifier.weight(1f))
-            TextButton({ model.stop(id) }, enabled = !model.stopping) { Text("取消启动", color = MiuixTheme.colorScheme.primary) }
+            TextButton({ stop(id) }, enabled = !model.stopping) { Text("取消启动", color = MiuixTheme.colorScheme.primary) }
         }
     }
 }

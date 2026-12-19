@@ -1,7 +1,7 @@
 package io.ulfa.launcher
 
 import io.ulfa.launcher.core.model.LauncherOptions
-import io.ulfa.launcher.feature.sessions.Launcher
+import io.ulfa.launcher.feature.sessions.LauncherState
 import io.ulfa.launcher.feature.shared.*
 import android.os.Build
 import androidx.compose.animation.*
@@ -101,7 +101,7 @@ private fun MaterialLayer(source: LauncherBackdrop, blur: Boolean, glass: Boolea
 }
 
 @Composable
-internal fun Header(page: Page, model: Launcher, backdrop: LauncherBackdrop, options: LauncherOptions,
+internal fun Header(page: Page, model: LauncherState, backdrop: LauncherBackdrop, options: LauncherOptions,
     back: () -> Unit, quick: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(76.dp)) {
         BarMaterial(backdrop, options.blur, false, MiuixTheme.colorScheme.background, Modifier.matchParentSize())

@@ -66,7 +66,8 @@ class GameDisplayActivity : ComponentActivity() {
             }
         })
         setContent {
-            LaunchedEffect(model.screen) { if (model.screen !== screen) finish() }
+            val state by model.state.collectAsState()
+            LaunchedEffect(state.screen) { if (model.screen !== screen) finish() }
             MaterialTheme(colorScheme = darkColorScheme()) {
                 var leaving by remember { mutableStateOf(false) }
                 var mode by remember { mutableStateOf(screen.game.inputMode) }
