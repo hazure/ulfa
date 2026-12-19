@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
+@Immutable
 internal data class TouchDragConfig(
     val dragSpeed: Float = 1f,
     val leftHoldMs: Int = 85,

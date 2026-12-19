@@ -111,3 +111,9 @@ app/src/
 
 - 复核 1f3e1cf 与干净工作区。APK 元数据发现 Miuix 0.8.0 间接引入窗口尺寸模块，检查其 Android classes.jar 无对应包引用后，仅在该依赖上排除该模块。
 - heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 通过，XML 6 套件 16 项，失败、错误、跳过均 0。重新检查 debug APK 元数据和 DEX，Material3、Material Icons 匹配均为 0。真机验证范围同上。
+
+## 3b · Compose 稳定性与列表复用
+
+- 复核 3a 记录与 refactor/arch-v2 干净起点。HomeState、SettingsState、BackgroundOptions、TouchDragConfig 标注 Immutable，LauncherActions 和 SystemAccess 标注 Stable。含普通 List 或画面引用的状态不声明不可变。
+- LazyColumn 全部条目指定 key 和 contentType，游戏复用已校验的 UUID。各页独立保留滚动状态，缓存系统设置回调、游戏标签与启动渐变色表。主题返回遮罩和底色、首页主卡与圆形按钮填色在绘制阶段读动画值。
+- heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次通过（24 秒），XML 6 套件 16 项，失败、错误、跳过均 0。已复核差异统计及关键 hunk。VFS、platform-tools 提示沿用前序记录；真机滚动、动画与重组次数未实测。

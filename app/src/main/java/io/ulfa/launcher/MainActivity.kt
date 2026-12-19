@@ -46,6 +46,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -177,7 +178,7 @@ internal enum class Page(val title: String) { Home("ULFA"), Games("游戏"), Pre
 private fun systemAccess(notifyUser: (String?) -> Unit): SystemAccess {
     val activity = LocalContext.current as MainActivity
     val pkg = activity.packageName
-    val uri = Uri.parse("package:$pkg")
+    val uri = remember(pkg) { Uri.parse("package:$pkg") }
     fun exempt() = activity.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pkg)
     fun notified() = activity.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
     var allowed by remember { mutableStateOf(false) }
@@ -199,15 +200,18 @@ private fun systemAccess(notifyUser: (String?) -> Unit): SystemAccess {
             activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
         }.onFailure { notifyUser("请在系统设置中打开 ULFA 应用详情") }
     }
-    return SystemAccess(allowed, notifications, {
-        open(if (allowed) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri))
-    }, {
-        open(if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, pkg) else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
-    })
+    return remember(activity, notifyUser, allowed, notifications) {
+        SystemAccess(allowed, notifications, {
+            open(if (allowed) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri))
+        }, {
+            open(if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, pkg) else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+        })
+    }
 }
 
+@Stable
 private class LauncherActions(
     val search: (String) -> Unit, val sort: () -> Unit, val install: (Uri, ImportTarget) -> Unit,
     val stop: (String) -> Unit, val showGame: (GameScreen) -> Unit, val play: (Game) -> Unit,
@@ -253,8 +257,11 @@ private fun LauncherRoot(state: LauncherState, gpu: String, library: GamesState,
     val previous = { page = Page.Preferences }
     tab.BindBack(base != Page.Home && theme == null && !overlay, pop = home)
     theme?.BindBack(!overlay, pop = previous)
-    val lists = Page.entries.map { key(it) { rememberLazyListState() } }
-    LaunchedEffect(library.query, library.descending) { lists[Page.Games.ordinal].scrollToItem(0) }
+    val homeList = rememberLazyListState()
+    val gamesList = rememberLazyListState()
+    val settingsList = rememberLazyListState()
+    val themeList = rememberLazyListState()
+    LaunchedEffect(library.query, library.descending) { gamesList.scrollToItem(0) }
     val clearance = if (options.floating) 102.dp else 80.dp
     val quick: () -> Unit = {
         val id = state.sessionId
@@ -265,7 +272,13 @@ private fun LauncherRoot(state: LauncherState, gpu: String, library: GamesState,
         }
     }
     val body: @Composable (Page) -> Unit = { current ->
-        LauncherPage(current, lists[current.ordinal], clearance, state, library, gpu, options, background,
+        val list = when (current) {
+            Page.Home -> homeList
+            Page.Games -> gamesList
+            Page.Preferences -> settingsList
+            Page.Theme -> themeList
+        }
+        LauncherPage(current, list, clearance, state, library, gpu, options, background,
             access, actions, addRuntime, addGame, { edit = it }, { remove = it }, { editor = it },
             { page = Page.Theme }, { tuning = true }, { environment = true }, { runtimeAction = "校验运行库" })
     }
@@ -277,7 +290,7 @@ private fun LauncherRoot(state: LauncherState, gpu: String, library: GamesState,
                 Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                     MotionLayer(root, Modifier.fillMaxSize()) {
                         LauncherTabs(base, tab, theme, overlay, home, previous, quick, options, state, clearance,
-                            lists[Page.Games.ordinal], { page = it }, addGame, notice, { actions.notifyUser(null) }, body)
+                            gamesList, { page = it }, addGame, notice, { actions.notifyUser(null) }, body)
                     }
                     Box(Modifier.fillMaxSize()) {
                         edit?.let { GameDialog(it, state.global, actions.save, { editor = it }) { edit = null } }
@@ -305,27 +318,27 @@ private fun LauncherPage(current: Page, list: LazyListState, clearance: Dp, stat
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 86.dp,
             bottom = when (current) { Page.Theme -> 36.dp; Page.Games -> clearance + 80.dp; else -> clearance + 12.dp }),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!idle && state.screen == null) item("progress") { Box(Modifier.animateItem()) { LaunchPanel(state, actions.stop) } }
+        if (!idle && state.screen == null) item(key = "progress", contentType = "progress") { Box(Modifier.animateItem()) { LaunchPanel(state, actions.stop) } }
         when (current) {
-            Page.Home -> item("overview") { Box(Modifier.animateItem()) { Dashboard(state, gpu, actions.showGame, access, addRuntime) } }
+            Page.Home -> item(key = "overview", contentType = "overview") { Box(Modifier.animateItem()) { Dashboard(state, gpu, actions.showGame, access, addRuntime) } }
             Page.Games -> {
-                item("search") { GameSearch(query, actions.search, idle, addGame, descending, actions.sort) }
+                item(key = "search", contentType = "search") { GameSearch(query, actions.search, idle, addGame, descending, actions.sort) }
                 when (filtered) {
-                    LookupState.EmptyLibrary, LookupState.NoMatch -> item("empty") {
+                    LookupState.EmptyLibrary, LookupState.NoMatch -> item(key = "empty", contentType = "empty") {
                         Box(Modifier.animateItem()) { Swap(filtered == LookupState.EmptyLibrary) { EmptyGames(it) } }
                     }
-                    is LookupState.Matches -> items(filtered.games, key = { it.id }) { game ->
+                    is LookupState.Matches -> items(filtered.games, key = { it.id }, contentType = { "game" }) { game ->
                         Box(Modifier.animateItem(placementSpec = Motion.springSpec())) {
                             GameCard(game, state, { actions.play(game) }, actions.showGame, { edit(game) }, { remove(game) }) { editor(game) }
                         }
                     }
                 }
             }
-            Page.Preferences -> item {
+            Page.Preferences -> item(key = "settings", contentType = "settings") {
                 SettingsPage(state, background, actions.background, actions.readLogs, actions.clearLogs,
                     actions.preferences, options, access, addRuntime, theme, tune, environment, verify)
             }
-            Page.Theme -> item { ThemeSettings(actions.preferences, options) }
+            Page.Theme -> item(key = "theme", contentType = "theme") { ThemeSettings(actions.preferences, options) }
         }
     }
 }
@@ -372,9 +385,13 @@ private fun LauncherTabs(base: Page, tab: BackMotion, theme: BackMotion?, overla
     if (theme != null) Box(Modifier.fillMaxSize()) {
         val source = rememberGraphicsLayer()
         val glass = remember(source) { LauncherBackdrop(source) }
-        Box(theme.shade(Modifier.matchParentSize(), opacity = if (theme.reveal == 0f) 0f else .22f).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+        val background = MiuixTheme.colorScheme.background
+        Box(Modifier.matchParentSize().drawBehind {
+            val p = theme.reveal
+            if (p > 0f) drawRect(Color.Black, alpha = .22f * (1f - p))
+        }.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
         Box(theme.front(theme.edge(Modifier.fillMaxSize(), options.edge && !overlay, pop = previous))
-            .background(if (theme.reveal > 0f) MiuixTheme.colorScheme.background else Color.Transparent)) {
+            .drawBehind { if (theme.reveal > 0f) drawRect(background) }) {
             Box(Modifier.fillMaxSize().recordBackdrop(glass, options)) { body(Page.Theme) }
             Header(Page.Theme, state, glass, options, { theme.close(previous) }, quick)
         }

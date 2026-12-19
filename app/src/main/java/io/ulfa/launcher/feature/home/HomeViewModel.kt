@@ -1,5 +1,6 @@
 package io.ulfa.launcher.feature.home
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import io.ulfa.launcher.core.coroutines.DispatcherProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Immutable
 internal data class HomeState(val gpu: String = "读取 GPU…")
 
 internal class HomeViewModel(private val dispatchers: DispatcherProvider) : ViewModel() {

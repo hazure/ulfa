@@ -1,5 +1,6 @@
 package io.ulfa.launcher.feature.settings
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import io.ulfa.launcher.core.coroutines.DispatcherProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,6 +11,7 @@ import io.ulfa.launcher.core.data.PreferencesRepository
 import io.ulfa.launcher.core.model.LauncherOptions
 import kotlinx.coroutines.launch
 
+@Immutable
 internal data class SettingsState(val options: LauncherOptions)
 
 // Settings and its theme subpage edit the same persisted options.

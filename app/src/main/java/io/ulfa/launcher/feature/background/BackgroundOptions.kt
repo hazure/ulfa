@@ -3,6 +3,7 @@ package io.ulfa.launcher.feature.background
 import android.content.Context
 import androidx.compose.runtime.*
 
+@Immutable
 internal data class BackgroundOptions(
     val enabled: Boolean = true,
     val wave: Boolean = true,

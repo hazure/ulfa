@@ -71,9 +71,11 @@ internal fun GameCard(game: Game, model: LauncherState, start: () -> Unit, showG
     Card(modifier = Modifier.fillMaxWidth().pressMotion().animateContentSize(Motion.springSpec()), colors = CardDefaults.defaultColors(c.surfaceContainer.copy(alpha = .88f)), cornerRadius = 22.dp, insideMargin = PaddingValues(16.dp)) {
         Text(game.entry.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val tags = listOfNotNull("DAC", "Unity", game.entry.arch, game.entry.backend,
-                if (game.loader) "BepInEx 开启" else if (game.entry.hasWinhttpLoader) "winhttp.dll" else null)
-            for (tag in tags) Text(tag, Modifier.background(c.primary.copy(.12f), RoundedCornerShape(7.dp))
+            val tags = remember(game.entry, game.loader) {
+                listOfNotNull("DAC", "Unity", game.entry.arch, game.entry.backend,
+                    if (game.loader) "BepInEx 开启" else if (game.entry.hasWinhttpLoader) "winhttp.dll" else null)
+            }
+            for (i in tags.indices) Text(tags[i], Modifier.background(c.primary.copy(.12f), RoundedCornerShape(7.dp))
                 .padding(horizontal = 7.dp, vertical = 2.dp), color = c.primary, fontSize = 12.sp, lineHeight = 17.sp)
         }
         if (game.entry.arch == "x86") Text("32 位程序，部分插件或图形功能可能不兼容。", color = Color(0xFFD08A19), fontSize = 13.sp)

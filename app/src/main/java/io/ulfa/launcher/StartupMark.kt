@@ -28,6 +28,7 @@ internal class ColdEntry {
 internal fun StartupMark(dark: Boolean, done: () -> Unit) {
     val clock = remember { Animatable(0f) }
     val blue = Color(0xFF3482FF)
+    val shine = remember { listOf(Color.Transparent, Color.White.copy(.6f), Color.Transparent) }
     val base = if (isSystemInDarkTheme()) Color.Black else Color.White
     val target = if (dark) Color.Black else Color.White
     val end by rememberUpdatedState(done)
@@ -46,7 +47,7 @@ internal fun StartupMark(dark: Boolean, done: () -> Unit) {
             .then(Modifier.drawWithContent {
                 drawContent()
                 val x = size.width * (.24f + .54f * stage(55, 435))
-                drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(.6f), Color.Transparent),
+                drawRect(Brush.linearGradient(shine,
                     Offset(x - 22.dp.toPx(), size.height / 2), Offset(x + 22.dp.toPx(), size.height / 2 - 12.dp.toPx())),
                     blendMode = BlendMode.SrcAtop)
             }), colorFilter = ColorFilter.tint(blue))

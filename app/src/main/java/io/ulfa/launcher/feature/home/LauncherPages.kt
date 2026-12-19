@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +81,7 @@ internal fun Dashboard(model: LauncherState, gpu: String, showGame: (GameScreen)
             }
         }
         val hero by animateColorAsState(if (active) lerp(c.primary, Color(0xFF6442EB), .48f) else c.primary, Motion.springSpec())
-        Box(Modifier.fillMaxWidth().pressMotion(active || missing).clip(RoundedCornerShape(26.dp)).background(hero)
+        Box(Modifier.fillMaxWidth().pressMotion(active || missing).clip(RoundedCornerShape(26.dp)).drawBehind { drawRect(hero) }
             .clickable(enabled = active || missing) {
                 if (active) showGame(screen) else if (missing) install()
             }) {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -24,7 +25,7 @@ internal fun RoundAction(icon: ImageVector, label: String, enabled: Boolean, act
     val solid = primary && enabled
     val fill by animateColorAsState(if (solid) c.primary else c.onSurface.copy(alpha = .07f), Motion.springSpec())
     Box(modifier.size(size).pressMotion(enabled).shadow(if (solid && size > 48.dp) 8.dp else 0.dp, CircleShape)
-        .clip(CircleShape).background(fill)
+        .clip(CircleShape).drawBehind { drawRect(fill) }
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = action),
         contentAlignment = Alignment.Center) {
         Swap(icon) { Icon(it, label, Modifier.size(size * .55f), tint = when {
@@ -45,4 +46,5 @@ internal fun InfoLine(icon: ImageVector, title: String, summary: String, click: 
     Swap(summary) { BasicComponent(title = title, summary = it, startAction = { Leading(icon) }, onClick = click) }
 }
 
+@Stable
 internal class SystemAccess(val exempt: Boolean, val notified: Boolean, val battery: () -> Unit, val notifications: () -> Unit)
