@@ -45,7 +45,9 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    implementation("top.yukonga.miuix.kmp:miuix:0.8.0")
+    implementation("top.yukonga.miuix.kmp:miuix:0.8.0") {
+        exclude(group = "org.jetbrains.compose.material3", module = "material3-window-size-class")
+    }
     implementation("top.yukonga.miuix.kmp:miuix-icons:0.8.0")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.12.2")

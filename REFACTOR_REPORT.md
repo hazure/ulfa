@@ -103,6 +103,11 @@ app/src/
 ## 3a · 拆分界面与上提副作用
 
 - 复核 2b 报告与 refactor/arch-v2 干净起点。MainActivity 组装页面状态和动作，拆分列表、导航过渡、提示与弹层。编辑器拆出 EditorCanvas、EditorInspector、EditorDialogs，编辑会话集中处理撤销、移动和缩放；嵌入式布局加载、版本读取和系统权限刷新转入 Effect。
-- 移除 Material3 依赖与引用，应用源码无 material.icons。保留 Miuix 0.8.0、activity-compose 1.12.2，使用 Miuix 和 Foundation 组件，游戏菜单及对话框使用同窗覆盖层，复用灵敏度设置。虚拟控件按类型拆绘制，复用路径、描边、命中表和按键核对缓冲；逆序下标命中，保留方向扇区、滞回和先释放后按下顺序。
+- 移除 Material3 直接依赖与引用，应用源码无 material.icons。保留 Miuix 0.8.0、activity-compose 1.12.2，使用 Miuix 和 Foundation 组件，游戏菜单及对话框使用同窗覆盖层，复用灵敏度设置。虚拟控件按类型拆绘制，复用路径、描边、命中表和按键核对缓冲；逆序下标命中，保留方向扇区、滞回和先释放后按下顺序。
 - heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次通过（47 秒），XML 6 套件 16 项，失败、错误、跳过均 0。`python scripts/refactor_scan.py` 超百行 Composable 4 → 0，未用导入 0；private-once 的 List 是 lastHit 扩展接收者误报。复核差异统计、触控分派、编辑器手势、页面和依赖关键 hunk。
 - VFS、platform-tools、aapt2 和清单权限移除提示仅记录。JUnit 覆盖背景与 AppResult；真机外观、热区、多指、返回手势、导入启动和通知未实测。
+
+### 3a · 传递依赖复核
+
+- 复核 1f3e1cf 与干净工作区。APK 元数据发现 Miuix 0.8.0 间接引入窗口尺寸模块，检查其 Android classes.jar 无对应包引用后，仅在该依赖上排除该模块。
+- heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 通过，XML 6 套件 16 项，失败、错误、跳过均 0。重新检查 debug APK 元数据和 DEX，Material3、Material Icons 匹配均为 0。真机验证范围同上。
