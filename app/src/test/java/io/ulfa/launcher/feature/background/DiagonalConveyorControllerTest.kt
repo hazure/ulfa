@@ -17,7 +17,7 @@ class DiagonalConveyorControllerTest {
         for (r in 0..2) assertEquals(if (r == 1) -48f else 48f, c.offset(r) - initial[r], .001f)
     }
     @Test fun pulseAndIntegral() {
-        for (gain in listOf(2f, 15f, 1000f)) {
+        for (gain in listOf(2f, 5f, 15f, 1000f)) {
             c.trigger(120f, gain)
             assertTrue(c.speed(.001f) > 24)
             assertEquals(24.0 - 52 * gain, c.speed(.41f), .001)
@@ -26,6 +26,22 @@ class DiagonalConveyorControllerTest {
             val expected = 12 + 2.89 * gain * .28
             assertTrue(expected > 0)
             assertEquals((start + expected) % c.iconPitchPx, c.offset(0).toDouble(), .001)
+        }
+    }
+    @Test fun actualMotionReversesAndRecoversAcrossFrameRates() {
+        for (hz in listOf(30, 60, 120)) {
+            val belt = DiagonalConveyorController(Mark.Play).apply { resize(1080, 2400, 2f) }
+            belt.trigger(120f, 2f)
+            var reversed = false
+            repeat(hz / 2) { frame ->
+                val before = belt.offset(0)
+                belt.advance(1f / hz)
+                val dx = belt.offset(0) - before
+                if (frame == 0) assertTrue(dx > 48f / hz)
+                if (dx < 0f) reversed = true
+            }
+            assertTrue(reversed)
+            assertEquals(27.2368f, belt.offset(0), .001f)
         }
     }
     @Test fun invalidAndExtreme() {

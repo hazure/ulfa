@@ -153,3 +153,7 @@ app/src/
 - 复核第 4 步及 refactor/arch-v2 干净起点。明确连续 1024 点 PCM（stride 1）整帧复制后递增 waveformSeq，默认 120f BPM；BeatEvent 携带微秒时间及默认 1f 强度。沿用 isPlayingAudio、无重放 SharedFlow，Idle 复用全零数组、序号 0，无工作线程或节拍订阅。
 - 按直径复用三条原生 Path，尺寸变化仍更新覆盖范围。沿用几何、底部及 Play 水平 0.42 光学锚点、Apache-2.0 的 0.9.4 Home 回移、原图标色和 +0.02 呼吸。波形深色/浅色 alpha 调至 0.075/0.065。
 - heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次成功（81 秒）。XML 6 套件 17 项，失败、错误、跳过均 0；含 Idle 快照、节拍默认值及三种锚点矩阵误差 <0.01 px。已复核差异统计和关键 hunk。VFS、platform-tools 提示沿用前序记录；未实测真机绘制。
+
+## 6 · 三行交错滚走。过渡结束归位并清空旧图标；补测 500% 与 30/60/120 Hz 实际位移、反转及净推进。
+
+离线 testDebugUnitTest assembleDebug：18/18，9s，Kotlin 警告 0。

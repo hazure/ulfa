@@ -87,7 +87,10 @@ internal class DiagonalConveyorController(initial: Mark) {
         }
         if (outgoingIcon != null) {
             transition += dt
-            if (transition >= .44f - 1e-6f) outgoingIcon = null
+            if (transition >= .44f - 1e-6f) {
+                transition = .44f
+                outgoingIcon = null
+            }
         }
     }
 }
