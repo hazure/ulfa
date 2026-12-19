@@ -85,3 +85,10 @@ app/src/
 - 按 home、games、sessions、settings、background 迁移；共享页面组件归 feature.shared。背景及其测试只替换包名。风险沿用前序记录。
 - heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次通过（65 秒），XML 5 套件 14 项，失败、错误、跳过均 0。主源码包导入图拓扑排序通过；16 个背景源码及测试文件还原包名后与基线一致。
 - 服务中旧通知 API 弃用、冗余空判断仅记录。未执行设备端导入启动、触控、通知和 Checks.kt main。
+
+## 2a · 不可变模型、密封结果与结构化 IO
+
+- 复核第 1 步报告及 refactor/arch-v2 干净起点。Launcher 用 AppResult / DomainError 处理操作结果，导入目标和结果、运行库校验、游戏查找、会话状态用密封类型穷尽分派；保留原有提示与停止期间的画面引用。
+- AppContainer 持有应用 SupervisorJob 作用域，注入 DispatcherProvider，运行库目录检查移入 IO；保留流和游标的 use 及临时目录 finally。启动器、服务与画面交接重抛取消异常。背景监听绑定生命周期。触控用下标遍历事件，按布局和尺寸复用边界表。
+- python scripts/refactor_scan.py：主源码非空断言、GlobalScope、可变数据类均 0。heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次成功（39 秒），XML 6 套件 16 项，失败、错误、跳过均 0，新增取消传播和错误提示测试。已核查差异及关键 hunk。
+- 旧通知 API、冗余空判断、VFS 和 platform-tools 提示沿用前序记录。设备端导入、启动、触控、通知和 Checks.kt main 未执行。

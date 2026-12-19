@@ -14,8 +14,8 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 
 internal val MiuixIcons.Home: ImageVector
     get() {
-        if (_homeRegular != null) return _homeRegular!!
-        _homeRegular = ImageVector.Builder(
+        _homeRegular?.let { return it }
+        return ImageVector.Builder(
             name = "Home.Regular",
             defaultWidth = 24.0f.dp,
             defaultHeight = 24.0f.dp,
@@ -62,8 +62,7 @@ internal val MiuixIcons.Home: ImageVector
                 fillAlpha = 1f,
                 pathFillType = PathFillType.NonZero,
             )
-        }.build()
-        return _homeRegular!!
+        }.build().also { _homeRegular = it }
     }
 
 private var _homeRegular: ImageVector? = null

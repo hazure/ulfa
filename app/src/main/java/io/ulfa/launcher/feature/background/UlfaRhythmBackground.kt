@@ -11,6 +11,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.coroutineScope
 import kotlinx.coroutines.*
 
 @Composable
@@ -58,7 +59,7 @@ private class Stage(context: Context, private val lifecycle: Lifecycle, private 
         motion.gate(options.enabled, resumed, false)
         if (!motion.active) return
         clock.postFrameCallback(this)
-        if (feed !== IdleAudioFeed) listener = MainScope().launch(Dispatchers.Main.immediate) {
+        if (feed !== IdleAudioFeed) listener = lifecycle.coroutineScope.launch {
             feed.beatEvents.collect {
                 if (motion.active && feed.isPlayingAudio) motion.trigger(feed.bpm, it.strength * options.gearKickbackAmplitude)
             }

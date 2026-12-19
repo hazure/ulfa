@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -65,7 +64,7 @@ internal fun Dashboard(model: Launcher, access: SystemAccess, install: () -> Uni
     val active = screen != null && !model.stopping
     val context = LocalContext.current
     val appVersion = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
-    val gpu by produceState("读取 GPU…") { value = withContext(Dispatchers.IO) { renderer() } }
+    val gpu by produceState("读取 GPU…") { value = withContext(model.dispatchers.io) { renderer() } }
     val id = model.sessionId
     val elapsed by elapsedSeconds(model, id)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

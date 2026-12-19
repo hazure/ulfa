@@ -445,6 +445,10 @@ fun VirtualControlsOverlay(
                 val btnHitPad = 6.dp.toPx()
                 val dirHitPad = 12.dp.toPx()
                 val mouse = mutableSetOf<PointerId>()
+                val boundsById = HashMap<String, ControlPixelBounds>(layout.controls.size)
+                val controlsById = HashMap<String, ControlItem>(layout.controls.size)
+                var cachedLayout: ControlLayout? = null
+                var cachedSize = IntSize.Zero
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -452,10 +456,20 @@ fun VirtualControlsOverlay(
                         val size = canvasSize
                         if (size.width <= 0 || size.height <= 0) continue
 
-                        val boundsById = curLayout.controls.associate { it.id to computeControlBounds(it, size) }
-                        val controlsById = curLayout.controls.associateBy { it.id }
+                        if (cachedLayout !== curLayout || cachedSize != size) {
+                            boundsById.clear()
+                            controlsById.clear()
+                            for (index in curLayout.controls.indices) {
+                                val item = curLayout.controls[index]
+                                boundsById[item.id] = computeControlBounds(item, size)
+                                controlsById[item.id] = item
+                            }
+                            cachedLayout = curLayout
+                            cachedSize = size
+                        }
 
-                        for (change in event.changes) {
+                        for (index in event.changes.indices) {
+                            val change = event.changes[index]
                             val pid = change.id
                             if (pid in mouse) {
                                 if (!change.pressed) mouse.remove(pid)
@@ -543,7 +557,7 @@ fun VirtualControlsOverlay(
                                             if (hitDir != null) {
                                                 pointerStartedEmpty.remove(pid)
                                                 pointerDirLock[pid] = hitDir.id
-                                                val b = boundsById[hitDir.id]!!
+                                                val b = boundsById.getValue(hitDir.id)
                                                 val binding = hitDir.directional ?: DirectionalBinding()
                                                 val (keys, thumb) = computeDirectionalKeys(binding, b, change.position, emptySet())
                                                 if (keys.isNotEmpty() && curLayout.settings.hapticFeedback) {

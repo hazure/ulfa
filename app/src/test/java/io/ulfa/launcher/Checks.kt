@@ -297,14 +297,15 @@ fun main(args: Array<String>) {
         val p = Contact(1, 1200.0, 540.0, true)
         check(mouse.update(listOf(p), 0))
         mouse.press()
-        check(JSONObject(q.poll(0)!!.line).getString("type") == "pointer_move")
-        check(JSONObject(q.poll(0)!!.line).getString("state") == "down")
-        check(JSONObject(q.poll(0)!!.line).getDouble("x") == 0.5)
+        fun next() = JSONObject(checkNotNull(q.poll(0)).line)
+        check(next().getString("type") == "pointer_move")
+        check(next().getString("state") == "down")
+        check(next().getDouble("x") == 0.5)
         area = DisplayViewportMapper.computeAspectFitViewport(2400, 1080, 256, 384)
         mouse.update(listOf(p.copy(x = 1380.0)), 100)
-        check(JSONObject(q.poll(0)!!.line).getDouble("x") == 0.75)
+        check(next().getDouble("x") == 0.75)
         mouse.reset()
-        check(JSONObject(q.poll(0)!!.line).getString("state") == "up" && q.poll(0) == null)
+        check(next().getString("state") == "up" && q.poll(0) == null)
     }
     for (name in listOf("left", "right")) test("touch-only $name click over filesystem Unix socket") {
         val addr = LocalSocketAddress(File(root, "$name.sock").path, LocalSocketAddress.Namespace.FILESYSTEM)
@@ -389,7 +390,7 @@ fun main(args: Array<String>) {
             } as android.view.SurfaceHolder
         }
         fun viewport() = checkNotNull(updates.poll(4,java.util.concurrent.TimeUnit.SECONDS))
-        fun descriptors() = File("/proc/self/fd").list()!!.size
+        fun descriptors() = checkNotNull(File("/proc/self/fd").list()).size
         LocalSocket().use { bound -> LocalSocket().use { kb ->
             bound.bind(address); kb.bind(keyAddress)
             LocalServerSocket(bound.fileDescriptor).use { server -> LocalServerSocket(kb.fileDescriptor).use { input ->
@@ -480,7 +481,7 @@ fun main(args: Array<String>) {
     test("atomic manifest replacement: 4 modified, 2596 byte-identical") {
         val sample = root.dir("sample")
         val names = RuntimeInstaller.delta + List(2596) { "deps/stub $it" }
-        RuntimeInstaller.delta.forEach { name -> File(sample, name).apply { parentFile!!.mkdirs(); writeText(name) } }
+        RuntimeInstaller.delta.forEach { name -> File(sample, name).apply { checkNotNull(parentFile).mkdirs(); writeText(name) } }
         val sums = sample.text(RuntimeInstaller.SUMS, names.joinToString("") { "${"0".repeat(64)}  $it\n" })
         val before = sums.readLines()
         val inode = Os.stat(sums.path).st_ino

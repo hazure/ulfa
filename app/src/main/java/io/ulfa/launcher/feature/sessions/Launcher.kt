@@ -1,6 +1,6 @@
 package io.ulfa.launcher.feature.sessions
 
-import io.ulfa.launcher.core.coroutines.mainSupervisorScope
+import io.ulfa.launcher.core.coroutines.DispatcherProvider
 import io.ulfa.launcher.core.util.*
 import io.ulfa.launcher.feature.background.BackgroundPreferences
 import android.content.Context
@@ -25,7 +25,9 @@ internal class Launcher(
     private val app: Context,
     private val library: GameRepository,
     private val installer: RuntimeRepository,
-    preferences: Lazy<PreferencesRepository>
+    preferences: Lazy<PreferencesRepository>,
+    private val scope: CoroutineScope,
+    val dispatchers: DispatcherProvider
 ) {
     private val root = app.filesDir
     val preferences by preferences
@@ -34,35 +36,39 @@ internal class Launcher(
     private val envFile = File(root, "environment.txt")
     private val log = RuntimeLog(root)
     private val work = File(root, ".import")
-    private val scope = mainSupervisorScope()
     private val main = Handler(Looper.getMainLooper())
     private var job: Job? = null
     private var completion: CompletableDeferred<Unit>? = null
     private var request: Game? = null
     private var owner: SessionOwner? = null
-    var screen by mutableStateOf<GameScreen?>(null)
-        private set
+    private var session by mutableStateOf<SessionState>(SessionState.Idle)
+    val screen get() = when (val state = session) {
+        SessionState.Idle, is SessionState.Starting -> null
+        is SessionState.Running -> state.screen
+        is SessionState.Stopping -> state.screen
+    }
     var games by mutableStateOf(emptyList<Game>())
         private set
     var global by mutableStateOf("")
         private set
-    var version by mutableStateOf<String?>(null)
-        private set
+    private var runtimeState by mutableStateOf<RuntimeState>(RuntimeState.Missing)
+    val version get() = when (val state = runtimeState) {
+        RuntimeState.Missing, RuntimeState.Checking, is RuntimeState.Failed -> null
+        is RuntimeState.Ready -> state.version
+    }
     var storage by mutableStateOf("")
         private set
     var busy by mutableStateOf<String?>(null)
         private set
     var notice by mutableStateOf<String?>(null)
     var logs by mutableStateOf<String?>(null)
-    var sessionId by mutableStateOf<String?>(null)
-        private set
+    val sessionId get() = session.id
     var started by mutableLongStateOf(0L)
         private set
     var phase by mutableStateOf<LaunchPhase?>(null)
         private set
     var pending by mutableStateOf<GameScreen?>(null)
-    var stopping by mutableStateOf(false)
-        private set
+    val stopping get() = session is SessionState.Stopping
 
     private fun operation(label: String, task: suspend () -> Unit) {
         if (busy != null || job?.isCompleted == false) return
@@ -70,18 +76,23 @@ internal class Launcher(
         notice = null
         job = scope.launch {
             try {
-                task()
-            } catch (e: Exception) {
-                notice = e.message ?: e.javaClass.simpleName
+                when (val result = appResult { task() }) {
+                    is AppResult.Success -> Unit
+                    is AppResult.Failure -> {
+                        if (runtimeState == RuntimeState.Checking) runtimeState = RuntimeState.Failed(result.error)
+                        notice = result.error.message
+                    }
+                }
             } finally {
+                if (runtimeState == RuntimeState.Checking) runtimeState = RuntimeState.Missing
                 busy = null
             }
         }
     }
 
     private suspend fun refresh() {
-        games = withContext(Dispatchers.IO) { library.list() }
-        storage = withContext(Dispatchers.IO) {
+        games = withContext(dispatchers.io) { library.list() }
+        storage = withContext(dispatchers.io) {
             listOf("运行时" to "ulfalib", "游戏" to "games", "前缀" to "prefixes").joinToString("  ·  ") { (label, path) ->
                 val dir = File(root, path)
                 "$label ${Formatter.formatFileSize(app, if (dir.exists()) dir.bytesUsed() else 0)}"
@@ -91,45 +102,47 @@ internal class Launcher(
 
     init {
         operation("正在读取游戏库") {
-            global = withContext(Dispatchers.IO) {
+            global = withContext(dispatchers.io) {
                 RuntimeProcessGuard.clear(app)
                 installer.recover()
                 if (work.exists()) work.removeTree()
                 if (envFile.isFile) envFile.readText() else ""
             }
             refresh()
-            if (File(root, "ulfalib").isDirectory) {
+            if (withContext(dispatchers.io) { File(root, "ulfalib").isDirectory }) {
                 busy = "正在校验 ULFAlib"
-                version = withContext(Dispatchers.IO) { installer.verify() }
+                checkRuntime()
             }
         }
     }
 
-    fun verify() = operation("正在校验 ULFAlib") {
-        version = null
-        version = withContext(Dispatchers.IO) { installer.verify() }
+    private suspend fun checkRuntime() {
+        runtimeState = RuntimeState.Checking
+        runtimeState = RuntimeState.Ready(withContext(dispatchers.io) { installer.verify() })
     }
 
+    fun verify() = operation("正在校验 ULFAlib") { checkRuntime() }
+
     fun save(game: Game) = operation("正在保存配置") {
-        withContext(Dispatchers.IO) { library.save(game) }
+        withContext(dispatchers.io) { library.save(game) }
         games = games.map { if (it.id == game.id) game else it }
     }
 
     fun remove(game: Game) = operation("正在删除游戏") {
-        withContext(Dispatchers.IO) { library.delete(game) }
+        withContext(dispatchers.io) { library.delete(game) }
         refresh()
     }
 
     fun saveGlobal(value: String) = operation("正在保存环境变量") {
         Session.environment(value)
-        withContext(Dispatchers.IO) { atomicText(envFile, value) }
+        withContext(dispatchers.io) { atomicText(envFile, value) }
         global = value
         notice = "已保存全局环境变量"
     }
 
-    fun readLogs() = operation("正在读取日志") { logs = withContext(Dispatchers.IO) { log.tail() } }
+    fun readLogs() = operation("正在读取日志") { logs = withContext(dispatchers.io) { log.tail() } }
     fun clearLogs() = operation("正在清空日志") {
-        withContext(Dispatchers.IO) { log.clear() }
+        withContext(dispatchers.io) { log.clear() }
         logs = null
         notice = "已清空本次及上次日志"
     }
@@ -148,26 +161,32 @@ internal class Launcher(
         return dest
     }
 
-    fun install(uri: Uri, runtime: Boolean) = operation(if (runtime) "正在导入并校验运行时" else "正在解压并识别游戏") {
+    fun install(uri: Uri, target: ImportTarget) = operation(target.label) {
         val defaults = preferences.value
-        if (runtime) version = null
+        if (target == ImportTarget.Runtime) runtimeState = RuntimeState.Checking
         try {
-            val status = withContext(Dispatchers.IO) {
+            val status = withContext(dispatchers.io) {
                 RuntimeProcessGuard.clear(app)
                 if (work.exists()) work.removeTree()
                 check(work.mkdir())
                 try {
                     val archive = copy(uri)
-                    if (runtime) installer.install(archive, work) else {
-                        val game = library.install(archive, work, defaults.input, defaults.filter)
-                        "已导入 ${game.entry.title}" + if (game.entry.hasWinhttpLoader)
-                            "，检测到 winhttp.dll，可在游戏配置中开启 BepInEx / Doorstop" else ""
+                    when (target) {
+                        ImportTarget.Runtime -> ImportState.RuntimeInstalled(installer.install(archive, work))
+                        ImportTarget.Game -> ImportState.GameInstalled(library.install(archive, work, defaults.input, defaults.filter))
                     }
                 } finally {
                     work.removeTree()
                 }
             }
-            if (runtime) version = status else notice = status
+            when (status) {
+                is ImportState.RuntimeInstalled -> runtimeState = RuntimeState.Ready(status.version)
+                is ImportState.GameInstalled -> {
+                    val game = status.game
+                    notice = "已导入 ${game.entry.title}" + if (game.entry.hasWinhttpLoader)
+                        "，检测到 winhttp.dll，可在游戏配置中开启 BepInEx / Doorstop" else ""
+                }
+            }
         } finally {
             refresh()
         }
@@ -180,19 +199,17 @@ internal class Launcher(
         completion = done
         request = game
         started = SystemClock.elapsedRealtime()
-        sessionId = id
+        session = SessionState.Starting(id)
         try {
             start(app, id)
             done.await()
         } finally {
             pending = null
-            screen = null
-            sessionId = null
+            session = SessionState.Idle
             request = null
             completion = null
             owner = null
             phase = null
-            stopping = false
             refresh()
         }
     }
@@ -208,7 +225,8 @@ internal class Launcher(
     }
 
     fun ready(value: GameScreen) {
-        screen = value
+        val starting = session as? SessionState.Starting ?: return
+        session = SessionState.Running(starting.id, value)
         pending = value
     }
 
@@ -220,7 +238,7 @@ internal class Launcher(
 
     fun stop(id: String) {
         if (sessionId != id || stopping) return
-        stopping = true
+        session = SessionState.Stopping(id, screen)
         pending = null
         owner?.end() ?: ended(id, null)
     }

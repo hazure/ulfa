@@ -5,6 +5,7 @@ import io.ulfa.launcher.core.model.Appearance
 import io.ulfa.launcher.core.model.LauncherOptions
 import io.ulfa.launcher.feature.games.*
 import io.ulfa.launcher.feature.home.Dashboard
+import io.ulfa.launcher.feature.sessions.ImportTarget
 import io.ulfa.launcher.feature.sessions.Launcher
 import io.ulfa.launcher.feature.sessions.LaunchPanel
 import io.ulfa.launcher.feature.settings.*
@@ -57,6 +58,7 @@ import io.ulfa.launcher.controls.EmbeddedEditor
 import io.ulfa.launcher.core.model.Game
 import io.ulfa.launcher.feature.background.Mark
 import io.ulfa.launcher.feature.background.UlfaRhythmBackground
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
@@ -78,6 +80,8 @@ class MainActivity : ComponentActivity() {
                     if (request !== model.screen || model.stopping) return@collect
                     try {
                         startActivity(request.intent(this@MainActivity))
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         model.notice = e.message
                     }
@@ -193,10 +197,10 @@ private fun LauncherRoot(model: Launcher) {
     var tuning by remember { mutableStateOf(false) }
     var environment by remember { mutableStateOf(false) }
     val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { query = ""; page = Page.Games; model.install(it, false) }
+        uri?.let { query = ""; page = Page.Games; model.install(it, ImportTarget.Game) }
     }
     val runtimePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { model.install(it, true) }
+        uri?.let { model.install(it, ImportTarget.Runtime) }
     }
     val idle = model.busy == null
     val addGame = { gamePicker.launch(arrayOf("*/*")) }
@@ -224,7 +228,7 @@ private fun LauncherRoot(model: Launcher) {
     val previous = { page = Page.Preferences }
     tab.BindBack(base != Page.Home && theme == null && !overlay, pop = home)
     theme?.BindBack(!overlay, pop = previous)
-    val filtered = remember(model.games, query, descending) { visibleGames(model.games, query, descending) }
+    val filtered = remember(model.games, query, descending) { lookupGames(model.games, query, descending) }
     val lists = Page.entries.map { key(it) { rememberLazyListState() } }
     LaunchedEffect(query, descending) { lists[Page.Games.ordinal].scrollToItem(0) }
     val layer = rememberGraphicsLayer()
@@ -250,10 +254,14 @@ private fun LauncherRoot(model: Launcher) {
                             Page.Home -> item("overview") { Box(Modifier.animateItem()) { Dashboard(model, access, addRuntime) } }
                             Page.Games -> {
                                 item("search") { GameSearch(query, { query = it }, idle, addGame, descending) { descending = !descending } }
-                                if (filtered.isEmpty()) item("empty") { Box(Modifier.animateItem()) { Swap(model.games.isEmpty()) { EmptyGames(it) } } }
-                                items(filtered, key = { it.id }) { game ->
-                                    Box(Modifier.animateItem(placementSpec = Motion.springSpec())) {
-                                        GameCard(game, model, ContainerSessionService::start, { edit = game }, { remove = game }) { editor = game }
+                                when (filtered) {
+                                    LookupState.EmptyLibrary, LookupState.NoMatch -> item("empty") {
+                                        Box(Modifier.animateItem()) { Swap(filtered == LookupState.EmptyLibrary) { EmptyGames(it) } }
+                                    }
+                                    is LookupState.Matches -> items(filtered.games, key = { it.id }) { game ->
+                                        Box(Modifier.animateItem(placementSpec = Motion.springSpec())) {
+                                            GameCard(game, model, ContainerSessionService::start, { edit = game }, { remove = game }) { editor = game }
+                                        }
                                     }
                                 }
                             }

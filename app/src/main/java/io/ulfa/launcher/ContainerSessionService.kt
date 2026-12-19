@@ -1,7 +1,6 @@
 package io.ulfa.launcher
 
 import io.ulfa.launcher.app.AppContainer
-import io.ulfa.launcher.core.coroutines.mainSupervisorScope
 import io.ulfa.launcher.display.GameDisplayActivity
 import android.app.*
 import android.content.Context
@@ -29,7 +28,8 @@ class ContainerSessionService : Service(), SessionOwner {
         }
     }
 
-    private val scope = mainSupervisorScope()
+    private val dispatchers = AppContainer.dispatchers
+    private val scope = dispatchers.mainSupervisorScope()
     private var lease: SessionLease? = null
     private var engine: Engine? = null
     private var current: GameScreen? = null
@@ -75,7 +75,7 @@ class ContainerSessionService : Service(), SessionOwner {
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ULFA:Container")
                 lease = SessionLease(id, { lock.acquire() }, { if (lock.isHeld) lock.release() })
                 val config = Session.json(filesDir, game, id, model.global)
-                withContext(Dispatchers.IO) {
+                withContext(dispatchers.io) {
                     RuntimeProcessGuard.clear(applicationContext)
                     session.launch(config, { model.progress(id, it) }) { display ->
                         scope.launch {
@@ -84,17 +84,22 @@ class ContainerSessionService : Service(), SessionOwner {
                                 current = screen
                                 screen.client.start()
                                 model.ready(screen)
-                                runCatching { foreground(game, id) }.onFailure { model.notice = it.message }
+                                runCatching { foreground(game, id) }.onFailure {
+                                    if (it is CancellationException) throw it
+                                    model.notice = it.message
+                                }
                             }
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 failure = e
             } finally {
                 try {
                     cleanup?.join()
-                    withContext(Dispatchers.IO) { RuntimeProcessGuard.clear(applicationContext) }
+                    withContext(dispatchers.io) { RuntimeProcessGuard.clear(applicationContext) }
                 } finally {
                     current?.close()
                     current = null
@@ -113,7 +118,7 @@ class ContainerSessionService : Service(), SessionOwner {
 
     override fun end() {
         val session = engine ?: return
-        if (cleanup == null) cleanup = scope.launch(Dispatchers.IO) {
+        if (cleanup == null) cleanup = scope.launch(dispatchers.io) {
             session.stop()
             RuntimeProcessGuard.clear(applicationContext)
         }
