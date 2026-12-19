@@ -36,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
@@ -144,7 +145,7 @@ internal fun Dashboard(model: Launcher, access: SystemAccess, install: () -> Uni
                 }) { Text(it, color = c.onPrimary, fontSize = 15.sp) }
             }
         }
-        Card(modifier = Modifier.fillMaxWidth().animateContentSize(Motion.springSpec()), cornerRadius = 22.dp) {
+        Card(modifier = Modifier.fillMaxWidth().animateContentSize(Motion.springSpec()), colors = CardDefaults.defaultColors(c.surfaceContainer.copy(alpha = .88f)), cornerRadius = 22.dp) {
             InfoLine(MiuixIcons.Info, "应用版本", "ULFA $appVersion")
             InfoLine(MiuixIcons.Layers, "运行库摘要", version?.let { "ULFAlib $it · ARM64 · Wine / DXVK / DAC" } ?: "未通过校验")
             InfoLine(MiuixIcons.Phone, "设备与 GPU", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}\n$gpu")
@@ -228,7 +229,7 @@ internal fun GameCard(game: Game, model: Launcher, edit: () -> Unit, remove: () 
     val c = MiuixTheme.colorScheme
     val idle = model.busy == null
     val screen = model.screen?.takeIf { it.game.id == game.id && !model.stopping }
-    Card(modifier = Modifier.fillMaxWidth().pressMotion().animateContentSize(Motion.springSpec()), cornerRadius = 22.dp, insideMargin = PaddingValues(16.dp)) {
+    Card(modifier = Modifier.fillMaxWidth().pressMotion().animateContentSize(Motion.springSpec()), colors = CardDefaults.defaultColors(c.surfaceContainer.copy(alpha = .88f)), cornerRadius = 22.dp, insideMargin = PaddingValues(16.dp)) {
         Text(game.entry.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val tags = listOfNotNull("DAC", "Unity", game.entry.arch, game.entry.backend,

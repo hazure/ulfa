@@ -44,6 +44,7 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("top.yukonga.miuix.kmp:miuix:0.8.0")
     implementation("top.yukonga.miuix.kmp:miuix-icons:0.8.0")
     implementation("androidx.core:core-ktx:1.13.1")

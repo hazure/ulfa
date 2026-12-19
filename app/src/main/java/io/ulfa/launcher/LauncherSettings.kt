@@ -24,7 +24,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.ulfa.launcher.data.InputMode
 import io.ulfa.launcher.data.Scaling
+import io.ulfa.launcher.ui.background.BackgroundSettings
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperArrow
@@ -39,7 +41,7 @@ private fun Group(label: String? = null, body: @Composable ColumnScope.() -> Uni
     Column(Modifier.fillMaxWidth()) {
         if (label != null) Text(label, Modifier.padding(start = 16.dp, bottom = 8.dp), fontSize = 14.sp,
             color = MiuixTheme.colorScheme.onSurfaceSecondary)
-        Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, content = body)
+        Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, colors = CardDefaults.defaultColors(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = .88f)), content = body)
     }
 }
 
@@ -56,6 +58,7 @@ internal fun SettingsPage(model: Launcher, access: SystemAccess, install: () -> 
     val o = prefs.value
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Group("外观") { LinkRow(MiuixIcons.Theme, "主题设置", action = theme) }
+        Group("背景动效") { BackgroundSettings(prefs.background) }
         Group("运行库") {
             LinkRow(MiuixIcons.Import, "导入运行库", "完整包或四文件增量包", idle, install)
             LinkRow(MiuixIcons.Scan, "校验运行库完整性", model.version?.let { "ULFAlib $it" } ?: "尚未就绪", idle, verify)

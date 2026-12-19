@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import io.ulfa.launcher.data.Game
 import io.ulfa.launcher.data.InputMode
 import io.ulfa.launcher.data.Scaling
+import io.ulfa.launcher.ui.background.BackgroundPreferences
 import org.json.JSONObject
 
 internal enum class Appearance { System, Light, Dark }
@@ -39,6 +40,7 @@ internal data class LauncherOptions(
 }
 
 internal class LauncherPreferences(context: Context) {
+    val background = BackgroundPreferences(context)
     private val store = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
     var value by mutableStateOf(LauncherOptions.decode(store.getString("options", null)))
         private set

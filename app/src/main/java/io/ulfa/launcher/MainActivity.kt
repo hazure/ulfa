@@ -46,6 +46,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.ulfa.launcher.controls.EmbeddedEditor
 import io.ulfa.launcher.data.Game
+import io.ulfa.launcher.ui.background.Mark
+import io.ulfa.launcher.ui.background.UlfaRhythmBackground
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
@@ -202,6 +204,11 @@ private fun LauncherRoot(model: Launcher) {
         }
     }
     val base = if (page == Page.Theme) Page.Preferences else page
+    val mark = when (base) {
+        Page.Home -> Mark.Home
+        Page.Games -> Mark.Play
+        Page.Preferences, Page.Theme -> Mark.Settings
+    }
     val root = rememberMotion(false)
     val editorParent = rememberMotion(false)
     val tab = key(base != Page.Home) { rememberMotion(false) }
@@ -253,15 +260,19 @@ private fun LauncherRoot(model: Launcher) {
     }
     MotionLayer(editorParent, Modifier.fillMaxSize()) {
     CompositionLocalProvider(LocalParentMotion provides root) {
-    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background).safeDrawingPadding().imePadding()) {
+    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
+      UlfaRhythmBackground(LocalContext.current as MainActivity, mark, MiuixTheme.colorScheme.background.red < .5f,
+          prefs.background.value, isGameSessionForeground = model.pending != null)
+      Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
       MotionLayer(root, Modifier.fillMaxSize()) {
-        Box(theme?.behind(Modifier.fillMaxSize()) ?: Modifier.fillMaxSize()) {
+        Box(theme?.behind(Modifier.fillMaxSize())?.graphicsLayer { alpha = if (theme.reveal == 0f) 0f else 1f } ?: Modifier.fillMaxSize()) {
             val edge = tab.edge(Modifier.fillMaxSize(), options.edge && base != Page.Home && theme == null && !overlay, pop = home)
             if (tab.returning && base != Page.Home) {
                 Box(tab.behind(Modifier.fillMaxSize()).background(MiuixTheme.colorScheme.background)) { body(Page.Home) }
                 Box(tab.shade(Modifier.matchParentSize()))
             }
-            Box(tab.front(edge).recordBackdrop(backdrop, options).background(MiuixTheme.colorScheme.background)) {
+            Box(tab.front(edge).recordBackdrop(backdrop, options).background(
+                if (tab.returning) MiuixTheme.colorScheme.background else Color.Transparent)) {
                 AnimatedContent(base, transitionSpec = {
                     (fadeIn(Motion.springSpec()) togetherWith fadeOut(Motion.springSpec())).using(null)
                 }, label = "页面") { current ->
@@ -287,9 +298,9 @@ private fun LauncherRoot(model: Launcher) {
         if (theme != null) {
             val source = rememberGraphicsLayer()
             val glass = remember(source) { LauncherBackdrop(source) }
-            Box(theme.shade(Modifier.matchParentSize()).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+            Box(theme.shade(Modifier.matchParentSize(), opacity = if (theme.reveal == 0f) 0f else .22f).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
             Box(theme.front(theme.edge(Modifier.fillMaxSize(), options.edge && !overlay, pop = previous))
-                .background(MiuixTheme.colorScheme.background)) {
+                .background(if (theme.reveal > 0f) MiuixTheme.colorScheme.background else Color.Transparent)) {
                 Box(Modifier.fillMaxSize().recordBackdrop(glass, options)) { body(Page.Theme) }
                 Header(Page.Theme, model, glass, options, { theme.close(previous) }, quick)
             }
@@ -325,6 +336,7 @@ private fun LauncherRoot(model: Launcher) {
         }, confirmButton = { TextButton({ close { model.logs = null } }) { Text("关闭") } })
     }
       }
+    }
     }
     }
     }
