@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +63,7 @@ internal fun Dashboard(model: LauncherState, gpu: String, showGame: (GameScreen)
     val version = model.version
     val active = screen != null && !model.stopping
     val context = LocalContext.current
-    val appVersion = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+    val appVersion by produceState("", context) { value = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val id = model.sessionId
     val elapsed by elapsedSeconds(model, id)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

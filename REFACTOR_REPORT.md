@@ -99,3 +99,10 @@ app/src/
 - Launcher 保留进程级会话所有权，发布只读 LauncherState。提示和错误、画面导航走 SharedFlow，RESUMED 时核对并消费待交接画面，停止及结束清空请求。日志通过动作关闭。
 - heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次通过（35 秒），XML 6 套件 16 项，失败、错误、跳过均 0。已复核差异统计及状态、交接关键 hunk。
 - 沿用旧通知 API、冗余空判断、VFS 和 platform-tools 提示。JUnit 覆盖背景与 AppResult；页面重建、设备端导入启动、画面交接、触控、通知及 Checks.kt main 未实测。
+
+## 3a · 拆分界面与上提副作用
+
+- 复核 2b 报告与 refactor/arch-v2 干净起点。MainActivity 组装页面状态和动作，拆分列表、导航过渡、提示与弹层。编辑器拆出 EditorCanvas、EditorInspector、EditorDialogs，编辑会话集中处理撤销、移动和缩放；嵌入式布局加载、版本读取和系统权限刷新转入 Effect。
+- 移除 Material3 依赖与引用，应用源码无 material.icons。保留 Miuix 0.8.0、activity-compose 1.12.2，使用 Miuix 和 Foundation 组件，游戏菜单及对话框使用同窗覆盖层，复用灵敏度设置。虚拟控件按类型拆绘制，复用路径、描边、命中表和按键核对缓冲；逆序下标命中，保留方向扇区、滞回和先释放后按下顺序。
+- heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次通过（47 秒），XML 6 套件 16 项，失败、错误、跳过均 0。`python scripts/refactor_scan.py` 超百行 Composable 4 → 0，未用导入 0；private-once 的 List 是 lastHit 扩展接收者误报。复核差异统计、触控分派、编辑器手势、页面和依赖关键 hunk。
+- VFS、platform-tools、aapt2 和清单权限移除提示仅记录。JUnit 覆盖背景与 AppResult；真机外观、热区、多指、返回手势、导入启动和通知未实测。

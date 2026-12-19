@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,27 +154,34 @@ private fun NavigationSurface(page: Page, select: (Page) -> Unit, options: Launc
                 Column(Modifier.weight(1f).fillMaxHeight().pressMotion().clip(CircleShape)
                     .selectable(selected, role = Role.Tab, onClick = { select(target) }),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box {
-                        Icon(icon, null, Modifier.size(25.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }, tint = color)
-                        androidx.compose.animation.AnimatedVisibility(options.badges && target == Page.Games,
-                            Modifier.align(Alignment.TopEnd).offset(14.dp, (-2).dp), enter = Motion.enter, exit = Motion.exit) {
-                            AnimatedContent(count, transitionSpec = { (Motion.enter togetherWith Motion.exit).using(null) }, label = "游戏数量") { number ->
-                            val shift = transition.animateFloat(transitionSpec = { Motion.springSpec() }) {
-                                when (it) { EnterExitState.PreEnter -> 1f; EnterExitState.Visible -> 0f; else -> -1f }
-                            }
-                            Text(if (number > 99) "99+" else "$number", Modifier.graphicsLayer { translationY = shift.value * size.height }
-                                .background(c.primary, RoundedCornerShape(10.dp)).padding(horizontal = 4.dp),
-                                color = c.onPrimary, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        androidx.compose.animation.AnimatedVisibility(options.badges && target == Page.Games && running,
-                            Modifier.align(Alignment.BottomStart).offset((-11).dp), enter = Motion.enter, exit = Motion.exit) {
-                            Icon(MiuixIcons.Play, "会话活跃", Modifier.size(11.dp).background(c.primary, CircleShape), tint = c.onPrimary)
-                        }
-                    }
+                    TabIcon(icon, color, { pop.value }, options.badges && target == Page.Games, count, running)
                     Text(name, color = color, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TabIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, scale: () -> Float,
+    badges: Boolean, count: Int, running: Boolean) {
+    val c = MiuixTheme.colorScheme
+    Box {
+        Icon(icon, null, Modifier.size(25.dp).graphicsLayer { scaleX = scale(); scaleY = scale() }, tint = color)
+        androidx.compose.animation.AnimatedVisibility(badges,
+            Modifier.align(Alignment.TopEnd).offset(14.dp, (-2).dp), enter = Motion.enter, exit = Motion.exit) {
+            AnimatedContent(count, transitionSpec = { (Motion.enter togetherWith Motion.exit).using(null) }, label = "游戏数量") { number ->
+            val shift = transition.animateFloat(transitionSpec = { Motion.springSpec() }) {
+                when (it) { EnterExitState.PreEnter -> 1f; EnterExitState.Visible -> 0f; else -> -1f }
+            }
+            Text(if (number > 99) "99+" else "$number", Modifier.graphicsLayer { translationY = shift.value * size.height }
+                .background(c.primary, RoundedCornerShape(10.dp)).padding(horizontal = 4.dp),
+                color = c.onPrimary, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(badges && running,
+            Modifier.align(Alignment.BottomStart).offset((-11).dp), enter = Motion.enter, exit = Motion.exit) {
+            Icon(MiuixIcons.Play, "会话活跃", Modifier.size(11.dp).background(c.primary, CircleShape), tint = c.onPrimary)
         }
     }
 }

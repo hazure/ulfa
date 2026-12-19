@@ -6,7 +6,6 @@ import io.ulfa.launcher.core.model.LauncherOptions
 import io.ulfa.launcher.feature.games.*
 import io.ulfa.launcher.feature.home.Dashboard
 import io.ulfa.launcher.feature.sessions.ImportTarget
-import io.ulfa.launcher.feature.sessions.Launcher
 import io.ulfa.launcher.feature.sessions.LaunchPanel
 import io.ulfa.launcher.feature.settings.*
 import io.ulfa.launcher.feature.shared.*
@@ -34,7 +33,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import io.ulfa.launcher.feature.shared.PanelText as Text
+import io.ulfa.launcher.feature.background.BackgroundOptions
+import io.ulfa.launcher.feature.sessions.GameScreen
+import io.ulfa.launcher.feature.sessions.TouchDragConfig
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -57,7 +64,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.ulfa.launcher.feature.home.HomeViewModel
 import io.ulfa.launcher.feature.sessions.LauncherState
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -110,7 +117,16 @@ class MainActivity : ComponentActivity() {
             val o = preferences.options
             var intro by remember { mutableStateOf(play) }
             LauncherTheme(o) {
-                LauncherRoot(model, state, home, games, settings, o)
+                val library by games.state.collectAsState()
+                val overview by home.state.collectAsState()
+                val actions = remember(model, games, settings) {
+                    LauncherActions(games::search, games::sort, model::install, model::stop, model::showGame,
+                        { model.play(it, ContainerSessionService::start) }, settings::save, model.background::save,
+                        model::readLogs, model::clearLogs, model::save, model.dragSettings::save, model::verify,
+                        model::saveGlobal, model::remove, model::dismissLogs, model::notifyUser)
+                }
+                val notice by model.notices.collectAsState(null)
+                LauncherRoot(state, overview.gpu, library, o, model.background.value, model.dragSettings.value, notice, actions)
                 if (intro && state.sessionId == null) CompositionLocalProvider(LocalDensity provides DeviceDensity.current) {
                     StartupMark(o.appearance == Appearance.Dark || o.appearance == Appearance.System && isSystemInDarkTheme()) { intro = false }
                 }
@@ -150,14 +166,7 @@ private fun LauncherTheme(options: LauncherOptions, content: @Composable () -> U
                 onBackground = tone(target.onBackground), surface = tone(target.surface), onSurface = tone(target.onSurface),
                 onSurfaceSecondary = tone(target.onSurfaceSecondary), surfaceContainer = tone(target.surfaceContainer),
                 onSurfaceContainer = tone(target.onSurfaceContainer), onSurfaceVariantSummary = tone(target.onSurfaceVariantSummary))
-            val material = if (dark) darkColorScheme() else lightColorScheme()
-            MiuixTheme(colors = c) {
-            MaterialTheme(material.copy(primary = c.primary, onPrimary = c.onPrimary,
-                primaryContainer = c.primaryContainer, secondary = c.primary, background = c.background,
-                surface = c.surface, onSurface = c.onSurface, onBackground = c.onBackground,
-                secondaryContainer = c.primary.copy(alpha = .16f), onSecondaryContainer = c.primary,
-                error = if (dark) Color(0xFFE89A99) else Color(0xFFB34E51)), content = content)
-            }
+            MiuixTheme(colors = c, content = content)
         }
     }
 }
@@ -165,15 +174,17 @@ private fun LauncherTheme(options: LauncherOptions, content: @Composable () -> U
 internal enum class Page(val title: String) { Home("ULFA"), Games("游戏"), Preferences("设置"), Theme("主题设置") }
 
 @Composable
-private fun systemAccess(model: Launcher): SystemAccess {
+private fun systemAccess(notifyUser: (String?) -> Unit): SystemAccess {
     val activity = LocalContext.current as MainActivity
     val pkg = activity.packageName
     val uri = Uri.parse("package:$pkg")
     fun exempt() = activity.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pkg)
     fun notified() = activity.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-    var allowed by remember { mutableStateOf(exempt()) }
-    var notifications by remember { mutableStateOf(notified()) }
+    var allowed by remember { mutableStateOf(false) }
+    var notifications by remember { mutableStateOf(false) }
     DisposableEffect(activity) {
+        allowed = exempt()
+        notifications = notified()
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 allowed = exempt()
@@ -186,7 +197,7 @@ private fun systemAccess(model: Launcher): SystemAccess {
     fun open(intent: Intent) {
         runCatching { activity.startActivity(intent) }.recoverCatching {
             activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
-        }.onFailure { model.notifyUser("请在系统设置中打开 ULFA 应用详情") }
+        }.onFailure { notifyUser("请在系统设置中打开 ULFA 应用详情") }
     }
     return SystemAccess(allowed, notifications, {
         open(if (allowed) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
@@ -197,12 +208,19 @@ private fun systemAccess(model: Launcher): SystemAccess {
     })
 }
 
+private class LauncherActions(
+    val search: (String) -> Unit, val sort: () -> Unit, val install: (Uri, ImportTarget) -> Unit,
+    val stop: (String) -> Unit, val showGame: (GameScreen) -> Unit, val play: (Game) -> Unit,
+    val preferences: (LauncherOptions) -> Unit, val background: (BackgroundOptions) -> Unit,
+    val readLogs: () -> Unit, val clearLogs: () -> Unit, val save: (Game) -> Unit,
+    val drag: (TouchDragConfig) -> Unit, val verify: () -> Unit, val saveGlobal: (String) -> Unit,
+    val remove: (Game) -> Unit, val dismissLogs: () -> Unit, val notifyUser: (String?) -> Unit
+)
+
 @Composable
-private fun LauncherRoot(model: Launcher, state: LauncherState, dashboard: HomeViewModel,
-    games: GamesViewModel, prefs: SettingsViewModel, options: LauncherOptions) {
-    val library by games.state.collectAsState()
-    val (query, descending, filtered) = library
-    val access = systemAccess(model)
+private fun LauncherRoot(state: LauncherState, gpu: String, library: GamesState, options: LauncherOptions,
+    background: BackgroundOptions, drag: TouchDragConfig, notice: String?, actions: LauncherActions) {
+    val access = systemAccess(actions.notifyUser)
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     var edit by remember { mutableStateOf<Game?>(null) }
     var editor by remember { mutableStateOf<Game?>(null) }
@@ -212,23 +230,13 @@ private fun LauncherRoot(model: Launcher, state: LauncherState, dashboard: HomeV
     var tuning by remember { mutableStateOf(false) }
     var environment by remember { mutableStateOf(false) }
     val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { games.search(""); page = Page.Games; model.install(it, ImportTarget.Game) }
+        uri?.let { actions.search(""); page = Page.Games; actions.install(it, ImportTarget.Game) }
     }
     val runtimePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { model.install(it, ImportTarget.Runtime) }
+        uri?.let { actions.install(it, ImportTarget.Runtime) }
     }
-    val idle = state.busy == null
     val addGame = { gamePicker.launch(arrayOf("*/*")) }
     val addRuntime = { runtimeAction = "导入运行库" }
-    val snacks = remember { SnackbarHostState() }
-    LaunchedEffect(model) {
-        model.notices.collectLatest { text ->
-            if (text != null) {
-                snacks.showSnackbar(text, "知道了", duration = SnackbarDuration.Long)
-                model.notifyUser(null)
-            }
-        }
-    }
     val base = if (page == Page.Theme) Page.Preferences else page
     val mark = when (base) {
         Page.Home -> Mark.Home
@@ -246,9 +254,7 @@ private fun LauncherRoot(model: Launcher, state: LauncherState, dashboard: HomeV
     tab.BindBack(base != Page.Home && theme == null && !overlay, pop = home)
     theme?.BindBack(!overlay, pop = previous)
     val lists = Page.entries.map { key(it) { rememberLazyListState() } }
-    LaunchedEffect(query, descending) { lists[Page.Games.ordinal].scrollToItem(0) }
-    val layer = rememberGraphicsLayer()
-    val backdrop = remember(layer) { LauncherBackdrop(layer) }
+    LaunchedEffect(library.query, library.descending) { lists[Page.Games.ordinal].scrollToItem(0) }
     val clearance = if (options.floating) 102.dp else 80.dp
     val quick: () -> Unit = {
         val id = state.sessionId
@@ -258,123 +264,175 @@ private fun LauncherRoot(model: Launcher, state: LauncherState, dashboard: HomeV
             else -> addGame()
         }
     }
-    val gamesList = lists[Page.Games.ordinal]
-    val hideFab by remember(gamesList) { derivedStateOf { gamesList.isScrollInProgress && gamesList.lastScrolledForward } }
-    @Composable fun body(current: Page) {
-                    LazyColumn(Modifier.fillMaxSize(), state = lists[current.ordinal],
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 86.dp,
-                            bottom = when (current) { Page.Theme -> 36.dp; Page.Games -> clearance + 80.dp; else -> clearance + 12.dp }),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (!idle && state.screen == null) item("progress") { Box(Modifier.animateItem()) { LaunchPanel(state, model::stop) } }
-                        when (current) {
-                            Page.Home -> item("overview") { Box(Modifier.animateItem()) { Dashboard(state, dashboard.state.collectAsState().value.gpu, model::showGame, access, addRuntime) } }
-                            Page.Games -> {
-                                item("search") { GameSearch(query, games::search, idle, addGame, descending, games::sort) }
-                                when (filtered) {
-                                    LookupState.EmptyLibrary, LookupState.NoMatch -> item("empty") {
-                                        Box(Modifier.animateItem()) { Swap(filtered == LookupState.EmptyLibrary) { EmptyGames(it) } }
-                                    }
-                                    is LookupState.Matches -> items(filtered.games, key = { it.id }) { game ->
-                                        Box(Modifier.animateItem(placementSpec = Motion.springSpec())) {
-                                            GameCard(game, state, { model.play(game, ContainerSessionService::start) }, model::showGame, { edit = game }, { remove = game }) { editor = game }
-                                        }
-                                    }
-                                }
-                            }
-                            Page.Preferences -> item { SettingsPage(model, prefs, options, access, addRuntime,
-                                { page = Page.Theme }, { tuning = true }, { environment = true }, { runtimeAction = "校验运行库" }) }
-                            Page.Theme -> item { ThemeSettings(prefs, options) }
-                        }
-                    }
+    val body: @Composable (Page) -> Unit = { current ->
+        LauncherPage(current, lists[current.ordinal], clearance, state, library, gpu, options, background,
+            access, actions, addRuntime, addGame, { edit = it }, { remove = it }, { editor = it },
+            { page = Page.Theme }, { tuning = true }, { environment = true }, { runtimeAction = "校验运行库" })
     }
     MotionLayer(editorParent, Modifier.fillMaxSize()) {
-    CompositionLocalProvider(LocalParentMotion provides root) {
-    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
-      UlfaRhythmBackground(LocalContext.current as MainActivity, mark, MiuixTheme.colorScheme.background.red < .5f,
-          model.background.value, isGameSessionForeground = state.pending != null)
-      Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-      MotionLayer(root, Modifier.fillMaxSize()) {
-        Box(theme?.behind(Modifier.fillMaxSize())?.graphicsLayer { alpha = if (theme.reveal == 0f) 0f else 1f } ?: Modifier.fillMaxSize()) {
-            val edge = tab.edge(Modifier.fillMaxSize(), options.edge && base != Page.Home && theme == null && !overlay, pop = home)
-            if (tab.returning && base != Page.Home) {
-                Box(tab.behind(Modifier.fillMaxSize()).background(MiuixTheme.colorScheme.background)) { body(Page.Home) }
-                Box(tab.shade(Modifier.matchParentSize()))
-            }
-            Box(tab.front(edge).recordBackdrop(backdrop, options).background(
-                if (tab.returning) MiuixTheme.colorScheme.background else Color.Transparent)) {
-                AnimatedContent(base, transitionSpec = {
-                    (fadeIn(Motion.springSpec()) togetherWith fadeOut(Motion.springSpec())).using(null)
-                }, label = "页面") { current ->
-                    val distance = transition.animateFloat(transitionSpec = { Motion.springSpec() }, label = "标签位移") {
-                        when (it) { EnterExitState.PreEnter -> 1f; EnterExitState.Visible -> 0f; EnterExitState.PostExit -> -1f }
+        CompositionLocalProvider(LocalParentMotion provides root) {
+            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
+                UlfaRhythmBackground(LocalContext.current as MainActivity, mark, MiuixTheme.colorScheme.background.red < .5f,
+                    background, isGameSessionForeground = state.pending != null)
+                Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                    MotionLayer(root, Modifier.fillMaxSize()) {
+                        LauncherTabs(base, tab, theme, overlay, home, previous, quick, options, state, clearance,
+                            lists[Page.Games.ordinal], { page = it }, addGame, notice, { actions.notifyUser(null) }, body)
                     }
-                    Box(Modifier.graphicsLayer {
-                        translationX = size.width * distance.value * .09f
-                        scaleX = 1f - kotlin.math.abs(distance.value) * .025f
-                        scaleY = scaleX
-                    }) { body(current) }
+                    Box(Modifier.fillMaxSize()) {
+                        edit?.let { GameDialog(it, state.global, actions.save, { editor = it }) { edit = null } }
+                        if (tuning) SensitivityPanel(drag, actions.drag) { tuning = false }
+                        LauncherDialogs(state, actions, runtimeAction, { runtimeAction = null },
+                            { runtimePicker.launch(arrayOf("*/*")) }, environment, { environment = false },
+                            stop, { stop = null }, remove, { remove = null })
+                    }
                 }
             }
-            Header(base, state, backdrop, options, home, quick)
-            LauncherNavigation(base, { if (!tab.returning) page = it }, options, backdrop, state.games.size,
-                state.sessionId != null, Modifier.align(Alignment.BottomCenter))
-            AnimatedVisibility(base == Page.Games && !hideFab, Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = clearance),
-                enter = Motion.enter, exit = Motion.exit) {
-                RoundAction(MiuixIcons.Add, "导入游戏", idle, addGame, primary = true, size = 56.dp)
-            }
-            SnackbarHost(snacks, Modifier.align(Alignment.BottomCenter).padding(bottom = clearance))
         }
-        if (theme != null) {
-            val source = rememberGraphicsLayer()
-            val glass = remember(source) { LauncherBackdrop(source) }
-            Box(theme.shade(Modifier.matchParentSize(), opacity = if (theme.reveal == 0f) 0f else .22f).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
-            Box(theme.front(theme.edge(Modifier.fillMaxSize(), options.edge && !overlay, pop = previous))
-                .background(if (theme.reveal > 0f) MiuixTheme.colorScheme.background else Color.Transparent)) {
-                Box(Modifier.fillMaxSize().recordBackdrop(glass, options)) { body(Page.Theme) }
-                Header(Page.Theme, state, glass, options, { theme.close(previous) }, quick)
-            }
-        }
-      }
-      Box(Modifier.fillMaxSize()) {
-    edit?.let { GameDialog(it, model, { value -> editor = value }) { edit = null } }
-    if (tuning) SensitivityPanel(model.dragSettings) { tuning = false }
-    runtimeAction?.let { title ->
-        val importing = title == "导入运行库"
-        MotionDialog({ runtimeAction = null }, { Text(title) }, { Text(if (importing) "首次导入请选择完整包，已有运行库可选增量包。" else "检查全部运行库文件与 SHA-256 清单。") },
-            { TextButton({ close { runtimeAction = null; if (importing) runtimePicker.launch(arrayOf("*/*")) else model.verify() } }) { Text(if (importing) "选择文件" else "开始校验") } },
-            { TextButton({ close { runtimeAction = null } }) { Text("取消") } })
-    }
-    if (environment) {
-        var value by rememberSaveable { mutableStateOf(state.global) }
-        MotionDialog({ environment = false }, title = { Text("启动环境") }, text = {
-            OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text("每行 KEY=value") },
-                placeholder = { Text("DXVK_HUD=fps") }, minLines = 3, maxLines = 10)
-        }, confirmButton = { TextButton({ close { model.saveGlobal(value); environment = false } }, enabled = idle) { Text("保存") } },
-            dismissButton = { TextButton({ close { environment = false } }) { Text("取消") } })
-    }
-    stop?.let { id ->
-        if (id == state.sessionId) Confirm("结束会话？", "未保存的游戏进度将丢失。", "结束", { stop = null }) {
-            model.stop(id)
-        } else LaunchedEffect(id) { stop = null }
-    }
-    remove?.let { game -> Confirm("删除 ${game.entry.title}？", "将删除游戏、配置和按键布局，保留 Wine 前缀及其中的存档。",
-        "删除", { remove = null }) { model.remove(game) } }
-    state.logs?.let { text ->
-        MotionDialog({ model.dismissLogs() }, title = { Text("运行日志 · 末尾片段") }, text = {
-            SelectionContainer { Text(text, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace) }
-        }, confirmButton = { TextButton({ close { model.dismissLogs() } }) { Text("关闭") } })
-    }
-      }
-    }
-    }
-    }
     }
     editor?.let { game -> EmbeddedEditor(game, editorParent) { editor = null } }
 }
 
 @Composable
+private fun LauncherPage(current: Page, list: LazyListState, clearance: Dp, state: LauncherState,
+    library: GamesState, gpu: String, options: LauncherOptions, background: BackgroundOptions,
+    access: SystemAccess, actions: LauncherActions, addRuntime: () -> Unit, addGame: () -> Unit,
+    edit: (Game) -> Unit, remove: (Game) -> Unit, editor: (Game) -> Unit, theme: () -> Unit,
+    tune: () -> Unit, environment: () -> Unit, verify: () -> Unit) {
+    val (query, descending, filtered) = library
+    val idle = state.busy == null
+    LazyColumn(Modifier.fillMaxSize(), state = list,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 86.dp,
+            bottom = when (current) { Page.Theme -> 36.dp; Page.Games -> clearance + 80.dp; else -> clearance + 12.dp }),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!idle && state.screen == null) item("progress") { Box(Modifier.animateItem()) { LaunchPanel(state, actions.stop) } }
+        when (current) {
+            Page.Home -> item("overview") { Box(Modifier.animateItem()) { Dashboard(state, gpu, actions.showGame, access, addRuntime) } }
+            Page.Games -> {
+                item("search") { GameSearch(query, actions.search, idle, addGame, descending, actions.sort) }
+                when (filtered) {
+                    LookupState.EmptyLibrary, LookupState.NoMatch -> item("empty") {
+                        Box(Modifier.animateItem()) { Swap(filtered == LookupState.EmptyLibrary) { EmptyGames(it) } }
+                    }
+                    is LookupState.Matches -> items(filtered.games, key = { it.id }) { game ->
+                        Box(Modifier.animateItem(placementSpec = Motion.springSpec())) {
+                            GameCard(game, state, { actions.play(game) }, actions.showGame, { edit(game) }, { remove(game) }) { editor(game) }
+                        }
+                    }
+                }
+            }
+            Page.Preferences -> item {
+                SettingsPage(state, background, actions.background, actions.readLogs, actions.clearLogs,
+                    actions.preferences, options, access, addRuntime, theme, tune, environment, verify)
+            }
+            Page.Theme -> item { ThemeSettings(actions.preferences, options) }
+        }
+    }
+}
+
+@Composable
+private fun LauncherTabs(base: Page, tab: BackMotion, theme: BackMotion?, overlay: Boolean,
+    home: () -> Unit, previous: () -> Unit, quick: () -> Unit, options: LauncherOptions, state: LauncherState,
+    clearance: Dp, gamesList: LazyListState, select: (Page) -> Unit, addGame: () -> Unit,
+    notice: String?, dismiss: () -> Unit, body: @Composable (Page) -> Unit) {
+    val idle = state.busy == null
+    val layer = rememberGraphicsLayer()
+    val backdrop = remember(layer) { LauncherBackdrop(layer) }
+    val hideFab by remember(gamesList) { derivedStateOf { gamesList.isScrollInProgress && gamesList.lastScrolledForward } }
+    Box(theme?.behind(Modifier.fillMaxSize())?.graphicsLayer { alpha = if (theme.reveal == 0f) 0f else 1f } ?: Modifier.fillMaxSize()) {
+        val edge = tab.edge(Modifier.fillMaxSize(), options.edge && base != Page.Home && theme == null && !overlay, pop = home)
+        if (tab.returning && base != Page.Home) {
+            Box(tab.behind(Modifier.fillMaxSize()).background(MiuixTheme.colorScheme.background)) { body(Page.Home) }
+            Box(tab.shade(Modifier.matchParentSize()))
+        }
+        Box(tab.front(edge).recordBackdrop(backdrop, options).background(
+            if (tab.returning) MiuixTheme.colorScheme.background else Color.Transparent)) {
+            AnimatedContent(base, transitionSpec = {
+                (fadeIn(Motion.springSpec()) togetherWith fadeOut(Motion.springSpec())).using(null)
+            }, label = "页面") { current ->
+                val distance = transition.animateFloat(transitionSpec = { Motion.springSpec() }, label = "标签位移") {
+                    when (it) { EnterExitState.PreEnter -> 1f; EnterExitState.Visible -> 0f; EnterExitState.PostExit -> -1f }
+                }
+                Box(Modifier.graphicsLayer {
+                    translationX = size.width * distance.value * .09f
+                    scaleX = 1f - kotlin.math.abs(distance.value) * .025f
+                    scaleY = scaleX
+                }) { body(current) }
+            }
+        }
+        Header(base, state, backdrop, options, home, quick)
+        LauncherNavigation(base, { if (!tab.returning) select(it) }, options, backdrop, state.games.size,
+            state.sessionId != null, Modifier.align(Alignment.BottomCenter))
+        AnimatedVisibility(base == Page.Games && !hideFab, Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = clearance),
+            enter = Motion.enter, exit = Motion.exit) {
+            RoundAction(MiuixIcons.Add, "导入游戏", idle, addGame, primary = true, size = 56.dp)
+        }
+        notice?.let { Notice(it, dismiss, Modifier.align(Alignment.BottomCenter).padding(bottom = clearance)) }
+    }
+    if (theme != null) Box(Modifier.fillMaxSize()) {
+        val source = rememberGraphicsLayer()
+        val glass = remember(source) { LauncherBackdrop(source) }
+        Box(theme.shade(Modifier.matchParentSize(), opacity = if (theme.reveal == 0f) 0f else .22f).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+        Box(theme.front(theme.edge(Modifier.fillMaxSize(), options.edge && !overlay, pop = previous))
+            .background(if (theme.reveal > 0f) MiuixTheme.colorScheme.background else Color.Transparent)) {
+            Box(Modifier.fillMaxSize().recordBackdrop(glass, options)) { body(Page.Theme) }
+            Header(Page.Theme, state, glass, options, { theme.close(previous) }, quick)
+        }
+    }
+}
+
+@Composable
+private fun Notice(message: String, dismiss: () -> Unit, modifier: Modifier) {
+    val manager = LocalAccessibilityManager.current
+    val latest by rememberUpdatedState(dismiss)
+    LaunchedEffect(message) {
+        delay(manager?.calculateRecommendedTimeoutMillis(10000L, containsText = true, containsControls = true) ?: 10000L)
+        latest()
+    }
+    val c = MiuixTheme.colorScheme
+    Row(modifier.padding(12.dp).background(c.onSurface, RoundedCornerShape(8.dp))
+        .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(message, Modifier.weight(1f), color = c.surface)
+        PanelAction(dismiss, color = c.surface) { Text("知道了") }
+    }
+}
+
+@Composable
+private fun LauncherDialogs(state: LauncherState, actions: LauncherActions, runtimeAction: String?,
+    dismissRuntime: () -> Unit, pick: () -> Unit, environment: Boolean, dismissEnvironment: () -> Unit,
+    stop: String?, dismissStop: () -> Unit, remove: Game?, dismissRemove: () -> Unit) {
+    val idle = state.busy == null
+    runtimeAction?.let { title ->
+        val importing = title == "导入运行库"
+        MotionDialog({ dismissRuntime() }, { Text(title) }, { Text(if (importing) "首次导入请选择完整包，已有运行库可选增量包。" else "检查全部运行库文件与 SHA-256 清单。") },
+            { PanelAction({ close { dismissRuntime(); if (importing) pick() else actions.verify() } }) { Text(if (importing) "选择文件" else "开始校验") } },
+            { PanelAction({ close { dismissRuntime() } }) { Text("取消") } })
+    }
+    if (environment) {
+        var value by rememberSaveable { mutableStateOf(state.global) }
+        MotionDialog({ dismissEnvironment() }, title = { Text("启动环境") }, text = {
+            PanelField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text("每行 KEY=value") },
+                placeholder = { Text("DXVK_HUD=fps") }, minLines = 3, maxLines = 10)
+        }, confirmButton = { PanelAction({ close { actions.saveGlobal(value); dismissEnvironment() } }, enabled = idle) { Text("保存") } },
+            dismissButton = { PanelAction({ close { dismissEnvironment() } }) { Text("取消") } })
+    }
+    stop?.let { id ->
+        if (id == state.sessionId) Confirm("结束会话？", "未保存的游戏进度将丢失。", "结束", { dismissStop() }) {
+            actions.stop(id)
+        } else LaunchedEffect(id) { dismissStop() }
+    }
+    remove?.let { game -> Confirm("删除 ${game.entry.title}？", "将删除游戏、配置和按键布局，保留 Wine 前缀及其中的存档。",
+        "删除", { dismissRemove() }) { actions.remove(game) } }
+    state.logs?.let { text ->
+        MotionDialog({ actions.dismissLogs() }, title = { Text("运行日志 · 末尾片段") }, text = {
+            SelectionContainer { Text(text, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace) }
+        }, confirmButton = { PanelAction({ close { actions.dismissLogs() } }) { Text("关闭") } })
+    }
+}
+
+@Composable
 private fun Confirm(title: String, body: String, action: String, dismiss: () -> Unit, confirm: () -> Unit) {
     MotionDialog(dismiss, title = { Text(title) }, text = { Text(body) },
-        confirmButton = { TextButton({ close { confirm(); dismiss() } }) { Text(action, color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ close(dismiss) }) { Text("取消") } })
+        confirmButton = { PanelAction({ close { confirm(); dismiss() } }) { Text(action, color = errorTone) } },
+        dismissButton = { PanelAction({ close(dismiss) }) { Text("取消") } })
 }

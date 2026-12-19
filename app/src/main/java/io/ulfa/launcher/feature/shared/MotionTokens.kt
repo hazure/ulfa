@@ -14,7 +14,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -270,11 +270,11 @@ internal fun MotionDialog(onDismissRequest: () -> Unit, title: @Composable () ->
         .semantics { paneTitle = "对话框" }, contentAlignment = Alignment.Center) {
         Box(motion.shade(Modifier.matchParentSize(), .43f).clickable(remember { MutableInteractionSource() },
             indication = null) { motion.close(dismiss) })
-        Surface(motion.front(Modifier.padding(18.dp).widthIn(max = 520.dp).fillMaxWidth(), dialog = true),
-            shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface) {
+        PanelSurface(motion.front(Modifier.padding(18.dp).widthIn(max = 520.dp).fillMaxWidth(), dialog = true),
+            shape = RoundedCornerShape(28.dp), color = MiuixTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ProvideTextStyle(MaterialTheme.typography.titleLarge, title)
-                Box(Modifier.weight(1f, fill = false)) { ProvideTextStyle(MaterialTheme.typography.bodyMedium, text) }
+                CompositionLocalProvider(PanelStyle provides MiuixTheme.textStyles.title2, content = title)
+                Box(Modifier.weight(1f, fill = false)) { CompositionLocalProvider(PanelStyle provides MiuixTheme.textStyles.body2, content = text) }
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     dismissButton?.invoke(motion)
                     confirmButton(motion)

@@ -1,6 +1,6 @@
 package io.ulfa.launcher.feature.games
 
-import io.ulfa.launcher.feature.sessions.Launcher
+import top.yukonga.miuix.kmp.basic.Switch
 import io.ulfa.launcher.feature.shared.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
@@ -8,7 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import io.ulfa.launcher.feature.shared.PanelText as Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,7 +23,7 @@ import io.ulfa.launcher.core.model.Scaling
 import io.ulfa.launcher.core.data.Session
 
 @Composable
-internal fun GameDialog(initial: Game, model: Launcher, editor: (Game) -> Unit, dismiss: () -> Unit) {
+internal fun GameDialog(initial: Game, global: String, save: (Game) -> Unit, editor: (Game) -> Unit, dismiss: () -> Unit) {
     val context = LocalContext.current
     var game by remember { mutableStateOf(initial) }
     var width by remember { mutableStateOf(initial.width.toString()) }
@@ -31,7 +32,7 @@ internal fun GameDialog(initial: Game, model: Launcher, editor: (Game) -> Unit, 
     fun validated(action: (Game) -> Unit) {
         try {
             val value = game.copy(width = width.toIntOrNull() ?: 0, height = height.toIntOrNull() ?: 0)
-            Session.json(context.filesDir, value, "validation", model.global)
+            Session.json(context.filesDir, value, "validation", global)
             message = ""
             action(value)
         } catch (e: Exception) {
@@ -40,7 +41,7 @@ internal fun GameDialog(initial: Game, model: Launcher, editor: (Game) -> Unit, 
     }
     MotionDialog(onDismissRequest = dismiss, title = { Swap(game.entry.title) { Text(it, maxLines = 1) } }, text = {
         Column {
-            AnimatedVisibility(message.isNotEmpty(), enter = Motion.expand, exit = Motion.shrink) { Text(message, color = MaterialTheme.colorScheme.error) }
+            AnimatedVisibility(message.isNotEmpty(), enter = Motion.expand, exit = Motion.shrink) { Text(message, color = errorTone) }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("主程序 · ${game.entry.arch} · ${game.entry.backend}")
@@ -55,12 +56,12 @@ internal fun GameDialog(initial: Game, model: Launcher, editor: (Game) -> Unit, 
                     height = presets[it].second.toString()
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(width, { width = it }, Modifier.weight(1f), label = { Text("宽") }, singleLine = true,
+                    PanelField(width, { width = it }, Modifier.weight(1f), label = { Text("宽") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(height, { height = it }, Modifier.weight(1f), label = { Text("高") }, singleLine = true,
+                    PanelField(height, { height = it }, Modifier.weight(1f), label = { Text("高") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
-                Text("偶数 · 256–3840 × 256–2160", style = MaterialTheme.typography.labelMedium)
+                Text("偶数 · 256–3840 × 256–2160", style = MiuixTheme.textStyles.footnote1)
                 Text("默认输入模式")
                 Options(InputMode.entries.map { it.label }, game.inputMode.ordinal) { game = game.copy(inputMode = InputMode.entries[it]) }
                 Text("画面缩放滤波")
@@ -69,21 +70,21 @@ internal fun GameDialog(initial: Game, model: Launcher, editor: (Game) -> Unit, 
                 Toggle("独立 Wine 前缀", game.isolated) { game = game.copy(isolated = it) }
                 Toggle("BepInEx / Doorstop", game.loader) { game = game.copy(loader = it) }
                 AnimatedVisibility(game.entry.hasWinhttpLoader, enter = Motion.expand, exit = Motion.shrink) { Text("已发现 winhttp.dll，开启后使用 winhttp=n,b") }
-                OutlinedTextField(game.args, { game = game.copy(args = it) }, Modifier.fillMaxWidth(), label = { Text("额外参数（支持引号）") })
-                OutlinedTextField(game.dll, { game = game.copy(dll = it) }, Modifier.fillMaxWidth(), label = { Text("DLL 覆盖（分号分组）") })
-                OutlinedTextField(game.env, { game = game.copy(env = it) }, Modifier.fillMaxWidth(), label = { Text("环境变量，每行 KEY=value") })
-                OutlinedButton({ validated(editor) }) { Text("编辑虚拟按键布局") }
+                PanelField(game.args, { game = game.copy(args = it) }, Modifier.fillMaxWidth(), label = { Text("额外参数（支持引号）") })
+                PanelField(game.dll, { game = game.copy(dll = it) }, Modifier.fillMaxWidth(), label = { Text("DLL 覆盖（分号分组）") })
+                PanelField(game.env, { game = game.copy(env = it) }, Modifier.fillMaxWidth(), label = { Text("环境变量，每行 KEY=value") })
+                PanelAction({ validated(editor) }, outlined = true) { Text("编辑虚拟按键布局") }
             }
         }
-    }, confirmButton = { TextButton({ validated { game -> close { model.save(game); dismiss() } } }) { Text("保存") } },
-        dismissButton = { TextButton({ close(dismiss) }) { Text("取消") } })
+    }, confirmButton = { PanelAction({ validated { game -> close { save(game); dismiss() } } }) { Text("保存") } },
+        dismissButton = { PanelAction({ close(dismiss) }) { Text("取消") } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Options(values: List<String>, selected: Int, select: (Int) -> Unit) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        values.forEachIndexed { i, text -> FilterChip(i == selected, { select(i) }, { Text(text) }) }
+        values.forEachIndexed { i, text -> ChoiceChip(i == selected, { select(i) }, { Text(text) }) }
     }
 }
 

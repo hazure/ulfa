@@ -1,12 +1,7 @@
 package io.ulfa.launcher.feature.sessions
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -48,22 +43,4 @@ internal class DragSettings(context: Context) {
         value = next.bounded()
         prefs.edit().putString("drag", value.encode()).apply()
     }
-}
-
-@Composable
-internal fun DragDialog(settings: DragSettings, dismiss: () -> Unit) {
-    val c = settings.value
-    AlertDialog(onDismissRequest = dismiss, title = { Text("长按拖动灵敏度") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("拖动行程倍率  ${c.dragSpeed}×")
-            Slider(c.dragSpeed, { settings.save(c.copy(dragSpeed = it)) }, valueRange = .5f..2.5f, steps = 19)
-            Text("单指长按时间  ${c.leftHoldMs} ms")
-            Slider(c.leftHoldMs.toFloat(), { settings.save(c.copy(leftHoldMs = it.roundToInt())) }, valueRange = 40f..250f, steps = 41)
-            Text("双指右键长按时间  ${c.rightHoldMs} ms")
-            Slider(c.rightHoldMs.toFloat(), { settings.save(c.copy(rightHoldMs = it.roundToInt())) }, valueRange = 120f..450f, steps = 32)
-            Text("起手防抖阈值  ${c.dragSlopScale}×")
-            Slider(c.dragSlopScale, { settings.save(c.copy(dragSlopScale = it)) }, valueRange = .5f..2f, steps = 14)
-        }
-    }, confirmButton = { TextButton(dismiss) { Text("完成") } },
-        dismissButton = { TextButton({ settings.save(TouchDragConfig()) }) { Text("恢复默认") } })
 }

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -187,181 +189,399 @@ internal fun ControlItemVisual(
     val accent = parseHexColorSafe(item.style.accentColorHex, Color(0xFFF2B6C1))
     val textCol = parseHexColorSafe(item.style.textColorHex, Color.White)
     val highlighted = isPressed || isToggled
+    when (item.type) {
+        ControlType.BUTTON -> ButtonVisual(item, isPressed, highlighted, alpha, baseBg, accent, textCol, modifier)
+        ControlType.DPAD -> DirectionVisual(item, activeDirKeys, alpha, baseBg, accent, textCol, modifier)
+        ControlType.JOYSTICK -> JoystickVisual(joystickThumbOffset, activeDirKeys, alpha, baseBg, accent, textCol, modifier)
+    }
+}
+
+@Composable
+private fun ButtonVisual(item: ControlItem, isPressed: Boolean, highlighted: Boolean, alpha: Float,
+    baseBg: Color, accent: Color, textCol: Color, modifier: Modifier) {
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed && item.type == ControlType.BUTTON) 0.92f else 1f,
         animationSpec = tween(durationMillis = 65),
         label = "ctrl_press_scale"
     )
+    val shape: Shape = when (item.style.shape) {
+        ControlShape.CIRCLE -> CircleShape
+        ControlShape.PILL -> RoundedCornerShape(50)
+        ControlShape.ROUNDED_RECT, ControlShape.CROSS -> RoundedCornerShape(14.dp)
+    }
+    val fillBrush = if (highlighted) {
+        Brush.radialGradient(
+            colors = listOf(
+                accent.copy(alpha = (alpha + 0.24f).coerceAtMost(0.95f)),
+                accent.copy(alpha = (alpha + 0.08f).coerceAtMost(0.82f))
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                baseBg.copy(alpha = (alpha * 0.88f).coerceIn(0.18f, 0.86f)),
+                Color(0xFF0E1015).copy(alpha = (alpha * 0.96f).coerceIn(0.22f, 0.90f))
+            )
+        )
+    }
+    val borderColor = if (highlighted) {
+        Color.White.copy(alpha = 0.92f)
+    } else {
+        accent.copy(alpha = (alpha * 0.78f).coerceIn(0.25f, 0.85f))
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(shape)
+            .background(fillBrush)
+            .border(
+                width = if (highlighted) 2.dp else 1.25.dp,
+                color = borderColor,
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = item.label.ifBlank {
+                item.button?.keys?.joinToString("+") { EvdevKeyCatalog.labelFor(it) }.orEmpty()
+            },
+            color = if (highlighted) Color(0xFF14151A) else textCol.copy(alpha = (alpha + 0.22f).coerceAtMost(0.96f)),
+            fontSize = item.style.fontSizeSp.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
-    when (item.type) {
-        ControlType.BUTTON -> {
-            val shape: Shape = when (item.style.shape) {
-                ControlShape.CIRCLE -> CircleShape
-                ControlShape.PILL -> RoundedCornerShape(50)
-                ControlShape.ROUNDED_RECT, ControlShape.CROSS -> RoundedCornerShape(14.dp)
+@Composable
+private fun DirectionVisual(item: ControlItem, activeDirKeys: Set<Int>, alpha: Float,
+    baseBg: Color, accent: Color, textCol: Color, modifier: Modifier) {
+    val crossPath = remember { Path() }
+    val tri = remember { Path() }
+    val border = with(LocalDensity.current) { remember(density) { Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round) } }
+    val dir = item.directional ?: DirectionalBinding()
+    val upOn = dir.up in activeDirKeys
+    val downOn = dir.down in activeDirKeys
+    val leftOn = dir.left in activeDirKeys
+    val rightOn = dir.right in activeDirKeys
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            val arm = min(w, h) * 0.34f
+            val ha = arm * 0.5f
+            val p = 2.dp.toPx()
+
+            // Single continuous closed cross outline (no overlapping inner border lines)
+            crossPath.apply {
+                reset()
+                moveTo(cx - ha, p)
+                lineTo(cx + ha, p)
+                lineTo(cx + ha, cy - ha)
+                lineTo(w - p, cy - ha)
+                lineTo(w - p, cy + ha)
+                lineTo(cx + ha, cy + ha)
+                lineTo(cx + ha, h - p)
+                lineTo(cx - ha, h - p)
+                lineTo(cx - ha, cy + ha)
+                lineTo(p, cy + ha)
+                lineTo(p, cy - ha)
+                lineTo(cx - ha, cy - ha)
+                close()
             }
-            val fillBrush = if (highlighted) {
-                Brush.radialGradient(
-                    colors = listOf(
-                        accent.copy(alpha = (alpha + 0.24f).coerceAtMost(0.95f)),
-                        accent.copy(alpha = (alpha + 0.08f).coerceAtMost(0.82f))
-                    )
-                )
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        baseBg.copy(alpha = (alpha * 0.88f).coerceIn(0.18f, 0.86f)),
-                        Color(0xFF0E1015).copy(alpha = (alpha * 0.96f).coerceIn(0.22f, 0.90f))
-                    )
-                )
+            drawPath(crossPath, color = baseBg.copy(alpha = (alpha * 0.86f).coerceIn(0.18f, 0.88f)))
+
+            // Active arm highlights
+            val hi = accent.copy(alpha = (alpha + 0.20f).coerceAtMost(0.92f))
+            if (upOn) drawRect(hi, Offset(cx - ha + p, p), Size(arm - p * 2, cy - ha - p))
+            if (downOn) drawRect(hi, Offset(cx - ha + p, cy + ha), Size(arm - p * 2, cy - ha - p))
+            if (leftOn) drawRect(hi, Offset(p, cy - ha + p), Size(cx - ha - p, arm - p * 2))
+            if (rightOn) drawRect(hi, Offset(cx + ha, cy - ha + p), Size(cx - ha - p, arm - p * 2))
+
+            // Clean outer border
+            drawPath(
+                path = crossPath,
+                color = accent.copy(alpha = (alpha * 0.85f).coerceIn(0.28f, 0.90f)),
+                style = border
+            )
+
+            // Minimalist directional arrows inside each arm
+            val arrowSize = arm * 0.24f
+            fun drawTri(p1: Offset, p2: Offset, p3: Offset, active: Boolean) {
+                tri.apply { reset(); moveTo(p1.x, p1.y); lineTo(p2.x, p2.y); lineTo(p3.x, p3.y); close() }
+                drawPath(tri, color = if (active) Color(0xFF14151A) else textCol.copy(alpha = alpha * 0.72f))
             }
-            val borderColor = if (highlighted) {
-                Color.White.copy(alpha = 0.92f)
-            } else {
-                accent.copy(alpha = (alpha * 0.78f).coerceIn(0.25f, 0.85f))
-            }
-            Box(
-                modifier = modifier
-                    .graphicsLayer {
-                        scaleX = pressScale
-                        scaleY = pressScale
-                    }
-                    .clip(shape)
-                    .background(fillBrush)
-                    .border(
-                        width = if (highlighted) 2.dp else 1.25.dp,
-                        color = borderColor,
-                        shape = shape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = item.label.ifBlank {
-                        item.button?.keys?.joinToString("+") { EvdevKeyCatalog.labelFor(it) }.orEmpty()
-                    },
-                    color = if (highlighted) Color(0xFF14151A) else textCol.copy(alpha = (alpha + 0.22f).coerceAtMost(0.96f)),
-                    fontSize = item.style.fontSizeSp.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            val upY = (cy - ha) * 0.5f
+            drawTri(Offset(cx, upY - arrowSize * 0.6f), Offset(cx - arrowSize, upY + arrowSize * 0.6f), Offset(cx + arrowSize, upY + arrowSize * 0.6f), upOn)
+            val dnY = cy + ha + (h - cy - ha) * 0.5f
+            drawTri(Offset(cx, dnY + arrowSize * 0.6f), Offset(cx - arrowSize, dnY - arrowSize * 0.6f), Offset(cx + arrowSize, dnY - arrowSize * 0.6f), downOn)
+            val ltX = (cx - ha) * 0.5f
+            drawTri(Offset(ltX - arrowSize * 0.6f, cy), Offset(ltX + arrowSize * 0.6f, cy - arrowSize), Offset(ltX + arrowSize * 0.6f, cy + arrowSize), leftOn)
+            val rtX = cx + ha + (w - cx - ha) * 0.5f
+            drawTri(Offset(rtX + arrowSize * 0.6f, cy), Offset(rtX - arrowSize * 0.6f, cy - arrowSize), Offset(rtX - arrowSize * 0.6f, cy + arrowSize), rightOn)
+
+            // Subtle center dimple
+            drawCircle(
+                color = Color.White.copy(alpha = alpha * 0.14f),
+                radius = arm * 0.20f,
+                center = Offset(cx, cy)
+            )
         }
+    }
+}
 
-        ControlType.DPAD -> {
-            val dir = item.directional ?: DirectionalBinding()
-            val upOn = dir.up in activeDirKeys
-            val downOn = dir.down in activeDirKeys
-            val leftOn = dir.left in activeDirKeys
-            val rightOn = dir.right in activeDirKeys
-            Box(modifier = modifier) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = size.width
-                    val h = size.height
-                    val cx = w * 0.5f
-                    val cy = h * 0.5f
-                    val arm = min(w, h) * 0.34f
-                    val ha = arm * 0.5f
-                    val p = 2.dp.toPx()
+@Composable
+private fun JoystickVisual(joystickThumbOffset: Offset, activeDirKeys: Set<Int>, alpha: Float,
+    baseBg: Color, accent: Color, textCol: Color, modifier: Modifier) {
+    val density = LocalDensity.current
+    val ring = remember(density) { with(density) { Stroke(width = 1.5.dp.toPx()) } }
+    val arc = remember(density) { with(density) { Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round) } }
+    val activeMag = hypot(joystickThumbOffset.x.toDouble(), joystickThumbOffset.y.toDouble()).toFloat()
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = min(size.width, size.height) * 0.47f
+            val center = Offset(size.width * 0.5f, size.height * 0.5f)
+            drawCircle(
+                color = baseBg.copy(alpha = (alpha * 0.72f).coerceIn(0.14f, 0.80f)),
+                radius = radius,
+                center = center
+            )
+            drawCircle(
+                color = accent.copy(alpha = (alpha * 0.70f).coerceIn(0.24f, 0.84f)),
+                radius = radius,
+                center = center,
+                style = ring
+            )
+            // Subtle direction arc glow when pushed
+            if (activeDirKeys.isNotEmpty() && activeMag > 0.08f) {
+                val angleDeg = Math.toDegrees(atan2(joystickThumbOffset.y.toDouble(), joystickThumbOffset.x.toDouble())).toFloat()
+                drawArc(
+                    color = accent.copy(alpha = 0.92f),
+                    startAngle = angleDeg - 28f,
+                    sweepAngle = 56f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = arc
+                )
+            }
+            val knobR = radius * 0.40f
+            val maxTravel = radius - knobR * 0.68f
+            val knobCenter = Offset(
+                x = center.x + joystickThumbOffset.x * maxTravel,
+                y = center.y + joystickThumbOffset.y * maxTravel
+            )
+            drawCircle(
+                color = if (activeDirKeys.isNotEmpty()) accent.copy(alpha = 0.92f) else textCol.copy(alpha = (alpha * 0.82f).coerceIn(0.25f, 0.88f)),
+                radius = knobR,
+                center = knobCenter
+            )
+        }
+    }
+}
 
-                    // Single continuous closed cross outline (no overlapping inner border lines)
-                    val crossPath = Path().apply {
-                        moveTo(cx - ha, p)
-                        lineTo(cx + ha, p)
-                        lineTo(cx + ha, cy - ha)
-                        lineTo(w - p, cy - ha)
-                        lineTo(w - p, cy + ha)
-                        lineTo(cx + ha, cy + ha)
-                        lineTo(cx + ha, h - p)
-                        lineTo(cx - ha, h - p)
-                        lineTo(cx - ha, cy + ha)
-                        lineTo(p, cy + ha)
-                        lineTo(p, cy - ha)
-                        lineTo(cx - ha, cy - ha)
-                        close()
+private class OverlayInput(private val latestOnKey: (Int, Boolean) -> Unit) {
+    val emittedKeys = mutableSetOf<Int>()
+    val pointerDirLock = mutableMapOf<PointerId, String>()
+    val pointerActiveButton = mutableMapOf<PointerId, String>()
+    val pointerStartedEmpty = mutableSetOf<PointerId>()
+    val pointerHeldKeys = mutableMapOf<PointerId, Set<Int>>()
+    val toggledButtons = mutableStateMapOf<String, Set<Int>>()
+    val pressedControls = mutableStateMapOf<String, Boolean>()
+    val dirKeyHighlights = mutableStateMapOf<String, Set<Int>>()
+    val joystickOffsets = mutableStateMapOf<String, Offset>()
+
+    private val desired = linkedSetOf<Int>()
+    private val release = ArrayList<Int>()
+    private val activeIds = HashSet<String>()
+    private val inactive = ArrayList<String>()
+    private val buttonKeys = HashMap<String, Set<Int>>()
+    private val boundsById = HashMap<String, ControlPixelBounds>()
+    private val controlsById = HashMap<String, ControlItem>()
+    private var cachedLayout: ControlLayout? = null
+    private var cachedSize = IntSize.Zero
+
+    private fun reconcileEmittedKeys() {
+        desired.clear()
+        pointerHeldKeys.values.forEach { desired.addAll(it) }
+        toggledButtons.values.forEach { desired.addAll(it) }
+        release.clear()
+        for (key in emittedKeys) if (key !in desired) release.add(key)
+        for (index in release.indices) {
+            val k = release[index]
+            emittedKeys.remove(k)
+            latestOnKey(k, false)
+        }
+        for (k in desired) if (k !in emittedKeys) {
+            emittedKeys.add(k)
+            latestOnKey(k, true)
+        }
+    }
+
+    fun releaseAll() {
+        pointerDirLock.clear()
+        pointerActiveButton.clear()
+        pointerStartedEmpty.clear()
+        pointerHeldKeys.clear()
+        toggledButtons.clear()
+        pressedControls.clear()
+        dirKeyHighlights.clear()
+        joystickOffsets.clear()
+        val snapshot = emittedKeys.toList()
+        emittedKeys.clear()
+        snapshot.forEach { k -> latestOnKey(k, false) }
+    }
+
+    private fun refresh(curLayout: ControlLayout, size: IntSize) {
+        if (cachedLayout !== curLayout || cachedSize != size) {
+            boundsById.clear()
+            controlsById.clear()
+            buttonKeys.clear()
+            for (index in curLayout.controls.indices) {
+                val item = curLayout.controls[index]
+                boundsById[item.id] = computeControlBounds(item, size)
+                controlsById[item.id] = item
+                buttonKeys[item.id] = item.button?.keys?.toSet().orEmpty()
+            }
+            cachedLayout = curLayout
+            cachedSize = size
+        }
+    }
+
+    private inline fun List<ControlItem>.lastHit(matches: (ControlItem) -> Boolean): ControlItem? {
+        for (index in lastIndex downTo 0) if (matches(this[index])) return this[index]
+        return null
+    }
+
+    fun process(event: PointerEvent, curLayout: ControlLayout, size: IntSize, passEmpty: Boolean,
+        mouse: MutableSet<PointerId>, btnHitPad: Float, dirHitPad: Float, view: android.view.View) {
+        if (size.width <= 0 || size.height <= 0) return
+        refresh(curLayout, size)
+        for (index in event.changes.indices) {
+            val change = event.changes[index]
+            val pid = change.id
+            if (pid in mouse) {
+                if (!change.pressed) mouse.remove(pid)
+                continue
+            }
+            if (change.pressed) {
+                val isFreshDown = !change.previousPressed
+                if (isFreshDown) {
+                    val hit = curLayout.controls.lastHit { item ->
+                        val pad = if (item.type == ControlType.BUTTON) btnHitPad else dirHitPad
+                        boundsById[item.id]?.contains(change.position, pad) == true
                     }
-                    drawPath(crossPath, color = baseBg.copy(alpha = (alpha * 0.86f).coerceIn(0.18f, 0.88f)))
-
-                    // Active arm highlights
-                    val hi = accent.copy(alpha = (alpha + 0.20f).coerceAtMost(0.92f))
-                    if (upOn) drawRect(hi, Offset(cx - ha + p, p), Size(arm - p * 2, cy - ha - p))
-                    if (downOn) drawRect(hi, Offset(cx - ha + p, cy + ha), Size(arm - p * 2, cy - ha - p))
-                    if (leftOn) drawRect(hi, Offset(p, cy - ha + p), Size(cx - ha - p, arm - p * 2))
-                    if (rightOn) drawRect(hi, Offset(cx + ha, cy - ha + p), Size(cx - ha - p, arm - p * 2))
-
-                    // Clean outer border
-                    drawPath(
-                        path = crossPath,
-                        color = accent.copy(alpha = (alpha * 0.85f).coerceIn(0.28f, 0.90f)),
-                        style = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round)
-                    )
-
-                    // Minimalist directional arrows inside each arm
-                    val arrowSize = arm * 0.24f
-                    fun drawTri(p1: Offset, p2: Offset, p3: Offset, active: Boolean) {
-                        val tri = Path().apply { moveTo(p1.x, p1.y); lineTo(p2.x, p2.y); lineTo(p3.x, p3.y); close() }
-                        drawPath(tri, color = if (active) Color(0xFF14151A) else textCol.copy(alpha = alpha * 0.72f))
+                    when {
+                        hit == null -> {
+                            if (passEmpty) {
+                                mouse.add(pid)
+                                continue
+                            }
+                            pointerStartedEmpty.add(pid)
+                        }
+                        hit.type == ControlType.DPAD || hit.type == ControlType.JOYSTICK -> {
+                            pointerDirLock[pid] = hit.id
+                        }
+                        else -> {
+                            // Button hit: handled by unified slide-combo path below
+                        }
                     }
-                    val upY = (cy - ha) * 0.5f
-                    drawTri(Offset(cx, upY - arrowSize * 0.6f), Offset(cx - arrowSize, upY + arrowSize * 0.6f), Offset(cx + arrowSize, upY + arrowSize * 0.6f), upOn)
-                    val dnY = cy + ha + (h - cy - ha) * 0.5f
-                    drawTri(Offset(cx, dnY + arrowSize * 0.6f), Offset(cx - arrowSize, dnY - arrowSize * 0.6f), Offset(cx + arrowSize, dnY - arrowSize * 0.6f), downOn)
-                    val ltX = (cx - ha) * 0.5f
-                    drawTri(Offset(ltX - arrowSize * 0.6f, cy), Offset(ltX + arrowSize * 0.6f, cy - arrowSize), Offset(ltX + arrowSize * 0.6f, cy + arrowSize), leftOn)
-                    val rtX = cx + ha + (w - cx - ha) * 0.5f
-                    drawTri(Offset(rtX + arrowSize * 0.6f, cy), Offset(rtX - arrowSize * 0.6f, cy - arrowSize), Offset(rtX - arrowSize * 0.6f, cy + arrowSize), rightOn)
+                }
 
-                    // Subtle center dimple
-                    drawCircle(
-                        color = Color.White.copy(alpha = alpha * 0.14f),
-                        radius = arm * 0.20f,
-                        center = Offset(cx, cy)
-                    )
+                // Consume pressed pointers so slide-from-empty-space stays uninterrupted
+                change.consume()
+
+                val locked = pointerDirLock[pid]
+                if (locked != null) direction(curLayout, change, locked, view)
+                else slide(curLayout, change, btnHitPad, dirHitPad, view)
+            } else {
+                val prevDir = pointerDirLock.remove(pid)
+                pointerActiveButton.remove(pid)
+                pointerStartedEmpty.remove(pid)
+                pointerHeldKeys.remove(pid)
+                change.consume()
+                if (prevDir != null && pointerDirLock.values.none { it == prevDir }) {
+                    dirKeyHighlights.remove(prevDir)
+                    joystickOffsets.remove(prevDir)
                 }
             }
         }
+        activeIds.clear()
+        activeIds.addAll(pointerDirLock.values)
+        activeIds.addAll(pointerActiveButton.values)
+        inactive.clear()
+        for (id in pressedControls.keys) if (id !in activeIds) inactive.add(id)
+        for (index in inactive.indices) pressedControls.remove(inactive[index])
+        for (id in activeIds) pressedControls[id] = true
+        reconcileEmittedKeys()
+    }
 
-        ControlType.JOYSTICK -> {
-            val activeMag = hypot(joystickThumbOffset.x.toDouble(), joystickThumbOffset.y.toDouble()).toFloat()
-            Box(modifier = modifier) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val radius = min(size.width, size.height) * 0.47f
-                    val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                    drawCircle(
-                        color = baseBg.copy(alpha = (alpha * 0.72f).coerceIn(0.14f, 0.80f)),
-                        radius = radius,
-                        center = center
-                    )
-                    drawCircle(
-                        color = accent.copy(alpha = (alpha * 0.70f).coerceIn(0.24f, 0.84f)),
-                        radius = radius,
-                        center = center,
-                        style = Stroke(width = 1.5.dp.toPx())
-                    )
-                    // Subtle direction arc glow when pushed
-                    if (activeDirKeys.isNotEmpty() && activeMag > 0.08f) {
-                        val angleDeg = Math.toDegrees(atan2(joystickThumbOffset.y.toDouble(), joystickThumbOffset.x.toDouble())).toFloat()
-                        drawArc(
-                            color = accent.copy(alpha = 0.92f),
-                            startAngle = angleDeg - 28f,
-                            sweepAngle = 56f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - radius, center.y - radius),
-                            size = Size(radius * 2f, radius * 2f),
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                        )
+    private fun direction(curLayout: ControlLayout, change: PointerInputChange, lockedDirId: String, view: android.view.View) {
+        val pid = change.id
+        val ctrl = controlsById[lockedDirId]
+        val b = boundsById[lockedDirId]
+        if (ctrl != null && b != null) {
+            val binding = ctrl.directional ?: DirectionalBinding()
+            val prev = pointerHeldKeys[pid].orEmpty()
+            val (keys, thumb) = computeDirectionalKeys(binding, b, change.position, prev)
+            if (prev != keys && keys.isNotEmpty() && curLayout.settings.hapticFeedback) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            pointerHeldKeys[pid] = keys
+            dirKeyHighlights[ctrl.id] = keys
+            if (ctrl.type == ControlType.JOYSTICK) {
+                joystickOffsets[ctrl.id] = thumb
+            }
+        }
+    }
+
+    private fun slide(curLayout: ControlLayout, change: PointerInputChange, btnHitPad: Float, dirHitPad: Float,
+        view: android.view.View) {
+        val pid = change.id
+        // Slide-to-trigger channel: any held finger sliding onto a button triggers it
+        val hitButton = curLayout.controls.lastHit { item ->
+            item.type == ControlType.BUTTON &&
+                boundsById[item.id]?.contains(change.position, btnHitPad) == true
+        }
+        if (hitButton != null) {
+            pointerStartedEmpty.remove(pid)
+            val prevBtnId = pointerActiveButton[pid]
+            val enteredNew = prevBtnId != hitButton.id
+            pointerActiveButton[pid] = hitButton.id
+            if (enteredNew && curLayout.settings.hapticFeedback) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            if (hitButton.button?.triggerMode == ButtonTriggerMode.TOGGLE) {
+                if (enteredNew) {
+                    if (toggledButtons.containsKey(hitButton.id)) {
+                        toggledButtons.remove(hitButton.id)
+                    } else {
+                        toggledButtons[hitButton.id] = buttonKeys.getValue(hitButton.id)
                     }
-                    val knobR = radius * 0.40f
-                    val maxTravel = radius - knobR * 0.68f
-                    val knobCenter = Offset(
-                        x = center.x + joystickThumbOffset.x * maxTravel,
-                        y = center.y + joystickThumbOffset.y * maxTravel
-                    )
-                    drawCircle(
-                        color = if (activeDirKeys.isNotEmpty()) accent.copy(alpha = 0.92f) else textCol.copy(alpha = (alpha * 0.82f).coerceIn(0.25f, 0.88f)),
-                        radius = knobR,
-                        center = knobCenter
-                    )
+                }
+                pointerHeldKeys.remove(pid)
+            } else {
+                pointerHeldKeys[pid] = buttonKeys.getValue(hitButton.id)
+            }
+        } else {
+            // Not on a button: release previous button key, and allow empty-start finger to slide into D-pad/Joystick
+            pointerActiveButton.remove(pid)
+            pointerHeldKeys.remove(pid)
+            if (pid in pointerStartedEmpty) {
+                val hitDir = curLayout.controls.lastHit { item ->
+                    (item.type == ControlType.DPAD || item.type == ControlType.JOYSTICK) &&
+                        boundsById[item.id]?.contains(change.position, dirHitPad) == true
+                }
+                if (hitDir != null) {
+                    pointerStartedEmpty.remove(pid)
+                    pointerDirLock[pid] = hitDir.id
+                    direction(curLayout, change, hitDir.id, view)
                 }
             }
         }
@@ -391,49 +611,10 @@ fun VirtualControlsOverlay(
     val latestLayout by rememberUpdatedState(layout)
     val latestOnKey by rememberUpdatedState(onKeyEvent)
 
-    val emittedKeys = remember { mutableSetOf<Int>() }
-    val pointerDirLock = remember { mutableMapOf<PointerId, String>() }
-    val pointerActiveButton = remember { mutableMapOf<PointerId, String>() }
-    val pointerStartedEmpty = remember { mutableSetOf<PointerId>() }
-    val pointerHeldKeys = remember { mutableMapOf<PointerId, Set<Int>>() }
-    val toggledButtons = remember { mutableStateMapOf<String, Set<Int>>() }
-    val pressedControls = remember { mutableStateMapOf<String, Boolean>() }
-    val dirKeyHighlights = remember { mutableStateMapOf<String, Set<Int>>() }
-    val joystickOffsets = remember { mutableStateMapOf<String, Offset>() }
-
-    fun reconcileEmittedKeys() {
-        val desired = linkedSetOf<Int>()
-        pointerHeldKeys.values.forEach { desired.addAll(it) }
-        toggledButtons.values.forEach { desired.addAll(it) }
-        val toRelease = emittedKeys.filter { it !in desired }
-        val toPress = desired.filter { it !in emittedKeys }
-        toRelease.forEach { k ->
-            emittedKeys.remove(k)
-            latestOnKey(k, false)
-        }
-        toPress.forEach { k ->
-            emittedKeys.add(k)
-            latestOnKey(k, true)
-        }
-    }
-
-    fun releaseAll() {
-        pointerDirLock.clear()
-        pointerActiveButton.clear()
-        pointerStartedEmpty.clear()
-        pointerHeldKeys.clear()
-        toggledButtons.clear()
-        pressedControls.clear()
-        dirKeyHighlights.clear()
-        joystickOffsets.clear()
-        val snapshot = emittedKeys.toList()
-        emittedKeys.clear()
-        snapshot.forEach { k -> latestOnKey(k, false) }
-    }
-
+    val input = remember { OverlayInput { key, down -> latestOnKey(key, down) } }
     DisposableEffect(layout.id, enabled) {
         onDispose {
-            releaseAll()
+            input.releaseAll()
         }
     }
 
@@ -445,173 +626,27 @@ fun VirtualControlsOverlay(
                 val btnHitPad = 6.dp.toPx()
                 val dirHitPad = 12.dp.toPx()
                 val mouse = mutableSetOf<PointerId>()
-                val boundsById = HashMap<String, ControlPixelBounds>(layout.controls.size)
-                val controlsById = HashMap<String, ControlItem>(layout.controls.size)
-                var cachedLayout: ControlLayout? = null
-                var cachedSize = IntSize.Zero
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
-                        val curLayout = latestLayout
-                        val size = canvasSize
-                        if (size.width <= 0 || size.height <= 0) continue
-
-                        if (cachedLayout !== curLayout || cachedSize != size) {
-                            boundsById.clear()
-                            controlsById.clear()
-                            for (index in curLayout.controls.indices) {
-                                val item = curLayout.controls[index]
-                                boundsById[item.id] = computeControlBounds(item, size)
-                                controlsById[item.id] = item
-                            }
-                            cachedLayout = curLayout
-                            cachedSize = size
-                        }
-
-                        for (index in event.changes.indices) {
-                            val change = event.changes[index]
-                            val pid = change.id
-                            if (pid in mouse) {
-                                if (!change.pressed) mouse.remove(pid)
-                                continue
-                            }
-                            if (change.pressed) {
-                                val isFreshDown = !change.previousPressed
-                                if (isFreshDown) {
-                                    val hit = curLayout.controls.lastOrNull { item ->
-                                        val pad = if (item.type == ControlType.BUTTON) btnHitPad else dirHitPad
-                                        boundsById[item.id]?.contains(change.position, pad) == true
-                                    }
-                                    when {
-                                        hit == null -> {
-                                            if (passEmpty) {
-                                                mouse.add(pid)
-                                                continue
-                                            }
-                                            pointerStartedEmpty.add(pid)
-                                        }
-                                        hit.type == ControlType.DPAD || hit.type == ControlType.JOYSTICK -> {
-                                            pointerDirLock[pid] = hit.id
-                                        }
-                                        else -> {
-                                            // Button hit: handled by unified slide-combo path below
-                                        }
-                                    }
-                                }
-
-                                // Consume pressed pointers so slide-from-empty-space stays uninterrupted
-                                change.consume()
-
-                                val lockedDirId = pointerDirLock[pid]
-                                if (lockedDirId != null) {
-                                    val ctrl = controlsById[lockedDirId]
-                                    val b = boundsById[lockedDirId]
-                                    if (ctrl != null && b != null) {
-                                        val binding = ctrl.directional ?: DirectionalBinding()
-                                        val prev = pointerHeldKeys[pid].orEmpty()
-                                        val (keys, thumb) = computeDirectionalKeys(binding, b, change.position, prev)
-                                        if (prev != keys && keys.isNotEmpty() && curLayout.settings.hapticFeedback) {
-                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        }
-                                        pointerHeldKeys[pid] = keys
-                                        dirKeyHighlights[ctrl.id] = keys
-                                        if (ctrl.type == ControlType.JOYSTICK) {
-                                            joystickOffsets[ctrl.id] = thumb
-                                        }
-                                    }
-                                } else {
-                                    // Slide-to-trigger channel: any held finger sliding onto a button triggers it
-                                    val hitButton = curLayout.controls.lastOrNull { item ->
-                                        item.type == ControlType.BUTTON &&
-                                            boundsById[item.id]?.contains(change.position, btnHitPad) == true
-                                    }
-                                    if (hitButton != null) {
-                                        pointerStartedEmpty.remove(pid)
-                                        val prevBtnId = pointerActiveButton[pid]
-                                        val enteredNew = prevBtnId != hitButton.id
-                                        pointerActiveButton[pid] = hitButton.id
-                                        if (enteredNew && curLayout.settings.hapticFeedback) {
-                                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                        }
-                                        if (hitButton.button?.triggerMode == ButtonTriggerMode.TOGGLE) {
-                                            if (enteredNew) {
-                                                if (toggledButtons.containsKey(hitButton.id)) {
-                                                    toggledButtons.remove(hitButton.id)
-                                                } else {
-                                                    toggledButtons[hitButton.id] = hitButton.button.keys.toSet()
-                                                }
-                                            }
-                                            pointerHeldKeys.remove(pid)
-                                        } else {
-                                            pointerHeldKeys[pid] = hitButton.button?.keys?.toSet().orEmpty()
-                                        }
-                                    } else {
-                                        // Not on a button: release previous button key, and allow empty-start finger to slide into D-pad/Joystick
-                                        pointerActiveButton.remove(pid)
-                                        pointerHeldKeys.remove(pid)
-                                        if (pid in pointerStartedEmpty) {
-                                            val hitDir = curLayout.controls.lastOrNull { item ->
-                                                (item.type == ControlType.DPAD || item.type == ControlType.JOYSTICK) &&
-                                                    boundsById[item.id]?.contains(change.position, dirHitPad) == true
-                                            }
-                                            if (hitDir != null) {
-                                                pointerStartedEmpty.remove(pid)
-                                                pointerDirLock[pid] = hitDir.id
-                                                val b = boundsById.getValue(hitDir.id)
-                                                val binding = hitDir.directional ?: DirectionalBinding()
-                                                val (keys, thumb) = computeDirectionalKeys(binding, b, change.position, emptySet())
-                                                if (keys.isNotEmpty() && curLayout.settings.hapticFeedback) {
-                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                }
-                                                pointerHeldKeys[pid] = keys
-                                                dirKeyHighlights[hitDir.id] = keys
-                                                if (hitDir.type == ControlType.JOYSTICK) {
-                                                    joystickOffsets[hitDir.id] = thumb
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                val prevDir = pointerDirLock.remove(pid)
-                                pointerActiveButton.remove(pid)
-                                pointerStartedEmpty.remove(pid)
-                                pointerHeldKeys.remove(pid)
-                                change.consume()
-                                if (prevDir != null && pointerDirLock.values.none { it == prevDir }) {
-                                    dirKeyHighlights.remove(prevDir)
-                                    joystickOffsets.remove(prevDir)
-                                }
-                            }
-                        }
-
-                        // Sync visual pressed states
-                        val activeIds = buildSet {
-                            addAll(pointerDirLock.values)
-                            addAll(pointerActiveButton.values)
-                        }
-                        pressedControls.keys.toList().forEach { id ->
-                            if (id !in activeIds) pressedControls.remove(id)
-                        }
-                        activeIds.forEach { id -> pressedControls[id] = true }
-
-                        reconcileEmittedKeys()
+                        input.process(event, latestLayout, canvasSize, passEmpty, mouse, btnHitPad, dirHitPad, view)
                     }
                 }
             }
     ) {
         if (canvasSize.width > 0 && canvasSize.height > 0) {
-            layout.controls.forEach { item ->
-                val bounds = computeControlBounds(item, canvasSize)
+            for (index in layout.controls.indices) {
+                val item = layout.controls[index]
+                val bounds = remember(item, canvasSize) { computeControlBounds(item, canvasSize) }
                 val wDp = with(density) { bounds.width.toDp() }
                 val hDp = with(density) { bounds.height.toDp() }
                 ControlItemVisual(
                     item = item,
                     globalOpacity = layout.settings.globalOpacity,
-                    isPressed = pressedControls[item.id] == true,
-                    isToggled = toggledButtons.containsKey(item.id),
-                    activeDirKeys = dirKeyHighlights[item.id].orEmpty(),
-                    joystickThumbOffset = joystickOffsets[item.id] ?: Offset.Zero,
+                    isPressed = input.pressedControls[item.id] == true,
+                    isToggled = input.toggledButtons.containsKey(item.id),
+                    activeDirKeys = input.dirKeyHighlights[item.id].orEmpty(),
+                    joystickThumbOffset = input.joystickOffsets[item.id] ?: Offset.Zero,
                     modifier = Modifier
                         .offset { IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) }
                         .size(wDp, hDp)
