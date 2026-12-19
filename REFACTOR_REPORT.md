@@ -117,3 +117,33 @@ app/src/
 - 复核 3a 记录与 refactor/arch-v2 干净起点。HomeState、SettingsState、BackgroundOptions、TouchDragConfig 标注 Immutable，LauncherActions 和 SystemAccess 标注 Stable。含普通 List 或画面引用的状态不声明不可变。
 - LazyColumn 全部条目指定 key 和 contentType，游戏复用已校验的 UUID。各页独立保留滚动状态，缓存系统设置回调、游戏标签与启动渐变色表。主题返回遮罩和底色、首页主卡与圆形按钮填色在绘制阶段读动画值。
 - heavy.cjs wait/claim → `./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 首次通过（24 秒），XML 6 套件 16 项，失败、错误、跳过均 0。已复核差异统计及关键 hunk。VFS、platform-tools 提示沿用前序记录；真机滚动、动画与重组次数未实测。
+
+## 4 · Part I 前后复核（2026-12-20）
+
+复核 3b 报告，`refactor/arch-v2` 从干净的 `abec81f` 开始。本步仅更新报告。将 `pre-refactor-baseline`（`c60c89e`，与 main 一致）的 `app/src/main` 导出到临时目录，与当前源码分别运行 `python scripts/refactor_scan.py`。脚本自 `b75be2e` 未变，基线复扫与第 0 步一致。
+
+| 同口径指标 | Part I 前 | Part I 后 |
+| --- | ---: | ---: |
+| 主源码文件 / Kotlin 文件 / Kotlin 物理行 | 54 / 43 / 6488 | 73 / 62 / 7335 |
+| `!!` | 3 | 0 |
+| `GlobalScope` | 0 | 0 |
+| 含 `var` 的 data class | 0 | 0 |
+| Composable >100 行 | 4 | 0 |
+| 文件 >300 行 | 4 | 5 |
+| 线程创建点 | 4 | 4 |
+| 流访问同行无 use | 5 | 5 |
+| `when` 无本层 else | 15 | 22 |
+| private 声明仅出现一次候选 | 0 | 1 |
+| 未用导入候选 | 0 | 0 |
+
+### 剩余项与隐患
+
+- 仍超过 300 行：VirtualControlsOverlay 657、MainActivity 455、ControlLayoutEditorActivity 414、EditorCanvas 346、MotionTokens 320。`VirtualControlsOverlay.kt:457` 的 `List` 是扩展接收者误报，`lastHit` 在 476、548、577 行调用。
+- 无 else 净增 7 处：MainActivity 增 2，Launcher 增 4，AppResult 增 1，涉及页面、状态及结果分派。仍有两个开放字符串分派：`core/data/LaunchPhase.kt:28` 的 event、`feature/sessions/DacDisplayClient.kt:155` 的 type，未知值沿用原处理。
+- 线程仍为 Engine、DAC/渲染和按键 4 处。5 个流候选仍对应 AppLogger 负责关闭的 stderr、外层管理的 TAR 输入、套接字借出的两个流和内存流。保留第 0 步归档路径与大小、安装恢复、进程清理、帧描述符所有权、按键释放及 WakeLock 租约观察项；旧通知 API 和冗余空判断沿用前序记录。
+
+### 依赖与验证边界
+
+- 单 `:app`，core 未检出对 feature 的直接 import。对比基线，无新增声明依赖；Miuix / miuix-icons 0.8.0、activity-compose 1.12.2 保持原版。移除 Material3 并排除 Miuix 传递的 material3-window-size-class。未引入 Media3、blur/glass 库或示例音频，assets、res 无差异；菜单与对话框沿用 3a 同窗覆盖层。
+- 两次均经 `heavy.cjs wait/claim`。`./gradlew testDebugUnitTest assembleDebug --offline --console=plain` 成功（2 秒，43 项最新）；另在 testDebugUnitTest 后加 `--rerun` 成功（7 秒，1 项执行、42 项最新）。核对重跑后 XML 时间和用例：基线 5 套件 14 项 → 6 套件 16 项，失败、错误、跳过均 0，新增 AppResult 2 项。完整输出仅见 VFS、platform-tools 与 aapt2 实验选项等环境提示。
+- Debug APK ZIP 校验通过，条目名及 13 个 DEX 未检出 Material3、Material Icons、Media3 对应标识。JUnit 覆盖背景及 AppResult；未运行 Checks.kt main，未实测真机 Unity 运行库安装、游戏归档导入与启动、画面交接、触控映射、保活通知、窗口层级及绘制性能。
