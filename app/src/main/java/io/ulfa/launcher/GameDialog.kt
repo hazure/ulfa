@@ -1,6 +1,6 @@
 package io.ulfa.launcher
 
-import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import io.ulfa.launcher.controls.ControlLayoutEditorActivity
 import io.ulfa.launcher.data.Api
 import io.ulfa.launcher.data.Game
 import io.ulfa.launcher.data.InputMode
@@ -21,7 +20,7 @@ import io.ulfa.launcher.data.Scaling
 import io.ulfa.launcher.runtime.Session
 
 @Composable
-internal fun GameDialog(initial: Game, model: Launcher, close: () -> Unit) {
+internal fun GameDialog(initial: Game, model: Launcher, editor: (Game) -> Unit, dismiss: () -> Unit) {
     val context = LocalContext.current
     var game by remember { mutableStateOf(initial) }
     var width by remember { mutableStateOf(initial.width.toString()) }
@@ -37,9 +36,9 @@ internal fun GameDialog(initial: Game, model: Launcher, close: () -> Unit) {
             message = e.message ?: "配置无效"
         }
     }
-    AlertDialog(onDismissRequest = close, title = { Text(game.entry.title, maxLines = 1) }, text = {
+    MotionDialog(onDismissRequest = dismiss, title = { Swap(game.entry.title) { Text(it, maxLines = 1) } }, text = {
         Column {
-            if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
+            AnimatedVisibility(message.isNotEmpty(), enter = Motion.expand, exit = Motion.shrink) { Text(message, color = MaterialTheme.colorScheme.error) }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("主程序 · ${game.entry.arch} · ${game.entry.backend}")
@@ -67,18 +66,15 @@ internal fun GameDialog(initial: Game, model: Launcher, close: () -> Unit) {
                 Toggle("自动注入 Unity 窗口参数", game.window) { game = game.copy(window = it) }
                 Toggle("独立 Wine 前缀", game.isolated) { game = game.copy(isolated = it) }
                 Toggle("BepInEx / Doorstop", game.loader) { game = game.copy(loader = it) }
-                if (game.entry.hasWinhttpLoader) Text("已发现 winhttp.dll，开启后使用 winhttp=n,b")
+                AnimatedVisibility(game.entry.hasWinhttpLoader, enter = Motion.expand, exit = Motion.shrink) { Text("已发现 winhttp.dll，开启后使用 winhttp=n,b") }
                 OutlinedTextField(game.args, { game = game.copy(args = it) }, Modifier.fillMaxWidth(), label = { Text("额外参数（支持引号）") })
                 OutlinedTextField(game.dll, { game = game.copy(dll = it) }, Modifier.fillMaxWidth(), label = { Text("DLL 覆盖（分号分组）") })
                 OutlinedTextField(game.env, { game = game.copy(env = it) }, Modifier.fillMaxWidth(), label = { Text("环境变量，每行 KEY=value") })
-                OutlinedButton({ validated {
-                    context.startActivity(Intent(context, ControlLayoutEditorActivity::class.java)
-                        .putExtra("gameId", it.id).putExtra("width", it.width).putExtra("height", it.height))
-                } }) { Text("编辑虚拟按键布局") }
+                OutlinedButton({ validated(editor) }) { Text("编辑虚拟按键布局") }
             }
         }
-    }, confirmButton = { TextButton({ validated { model.save(it); close() } }) { Text("保存") } },
-        dismissButton = { TextButton(close) { Text("取消") } })
+    }, confirmButton = { TextButton({ validated { game -> close { model.save(game); dismiss() } } }) { Text("保存") } },
+        dismissButton = { TextButton({ close(dismiss) }) { Text("取消") } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)

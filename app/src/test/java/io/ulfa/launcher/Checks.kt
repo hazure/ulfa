@@ -6,6 +6,9 @@ import android.net.LocalSocketAddress
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
+import androidx.compose.runtime.MonotonicFrameClock
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import io.ulfa.launcher.controls.ControlLayoutRepository
 import io.ulfa.launcher.data.*
 import io.ulfa.launcher.display.*
@@ -32,6 +35,61 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(1)
     }
     val root = File(args[0])
+    for (commit in listOf(false, true)) test("predictive spring commit=$commit at 60 and 120 Hz") {
+        for (hz in listOf(60, 120)) {
+            var time = 0L
+            val frames = mutableListOf<Float>()
+            lateinit var motion: BackMotion
+            val clock = object : MonotonicFrameClock {
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                    time += 1_000_000_000L / hz
+                    frames.add(motion.reveal)
+                    return onFrame(time)
+                }
+            }
+            var pops = 0
+            runBlocking(clock) {
+                motion = BackMotion(this, true, false)
+                check(motion.begin(Source.System))
+                val progress = if (commit) .6f else .5f
+                motion.move(Source.System, progress, true, 120f, 20)
+                check(motion.reveal == progress)
+                motion.settle(Source.System, commit) { pops++ }
+                motion.close { pops++ }
+                yield()
+            }
+            check(frames.size > 5 && frames.any { it in .05f.. .45f || it in .65f.. .95f })
+            check(motion.reveal == if (commit) 1f else 0f)
+            check(pops == if (commit) 1 else 0)
+            check(motion.begin(Source.Edge) == !commit)
+        }
+    }
+    test("single gesture owner, edge velocity and release lock") {
+        val s = BackSession()
+        check(s.begin(Source.Edge) && !s.begin(Source.System))
+        s.move(Source.Edge, .35f, false, 55f)
+        s.move(Source.System, .99f, true, 478f)
+        check(s.direction == 1f && s.touchY == 55f && !Motion.accepts(s.progress, 0f))
+        check(Motion.accepts(.36f, 0f) && Motion.accepts(.08f, 2f))
+        check(!s.release(Source.System) && s.release(Source.Edge) && !s.begin(Source.Button))
+        s.complete(false) { error("cancelled") }
+        check(s.begin(Source.System) && !s.begin(Source.Edge))
+    }
+    test("persist both navigation styles and theme motion preferences") {
+        for (push in listOf(true, false)) {
+            val o = LauncherOptions(Appearance.Dark, monet = true, predictive = true, edge = true, push = push)
+            val saved = LauncherOptions.decode(root.text("style", o.encode()).readText())
+            check(saved == o && Motion.parallax(saved.push) == if (push) .30f else .035f)
+        }
+    }
+    test("cold launcher intro once, never on restored or active session") {
+        val entry = ColdEntry()
+        check(entry.take(true, false, false) && !entry.take(true, false, false))
+        for (excluded in listOf(Triple(true,true,false), Triple(false,false,false), Triple(true,false,true))) {
+            val skip = ColdEntry()
+            check(!skip.take(excluded.first, excluded.second, excluded.third) && !skip.take(true,false,false))
+        }
+    }
     val dir = root.dir("pe")
     fun exe(name: String, machine: Int) {
         val bytes = ByteArray(512)

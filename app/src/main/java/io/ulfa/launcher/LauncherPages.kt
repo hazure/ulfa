@@ -4,6 +4,10 @@ import android.opengl.EGL14
 import android.opengl.GLES20
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -42,15 +46,16 @@ internal fun RoundAction(icon: ImageVector, label: String, enabled: Boolean, act
     modifier: Modifier = Modifier, primary: Boolean = false, size: Dp = 42.dp) {
     val c = MiuixTheme.colorScheme
     val solid = primary && enabled
-    Box(modifier.size(size).shadow(if (solid && size > 48.dp) 8.dp else 0.dp, CircleShape)
-        .clip(CircleShape).background(if (solid) c.primary else c.onSurface.copy(alpha = .07f))
+    val fill by animateColorAsState(if (solid) c.primary else c.onSurface.copy(alpha = .07f), Motion.springSpec())
+    Box(modifier.size(size).pressMotion(enabled).shadow(if (solid && size > 48.dp) 8.dp else 0.dp, CircleShape)
+        .clip(CircleShape).background(fill)
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = action),
         contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(size * .55f), tint = when {
+        Swap(icon) { Icon(it, label, Modifier.size(size * .55f), tint = when {
             !enabled -> c.onSurface.copy(alpha = .32f)
             solid -> c.onPrimary
             else -> c.onSurface
-        })
+        }) }
     }
 }
 
@@ -61,7 +66,7 @@ internal fun Leading(icon: ImageVector) {
 
 @Composable
 internal fun InfoLine(icon: ImageVector, title: String, summary: String, click: (() -> Unit)? = null) {
-    BasicComponent(title = title, summary = summary, startAction = { Leading(icon) }, onClick = click)
+    Swap(summary) { BasicComponent(title = title, summary = it, startAction = { Leading(icon) }, onClick = click) }
 }
 
 // Probe on a worker thread with its own tiny surface; never attach to the game's EGL context.
@@ -104,41 +109,42 @@ internal fun Dashboard(model: Launcher, access: SystemAccess, install: () -> Uni
     val elapsed by elapsedSeconds(model, id)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val missing = version == null && model.busy == null
-        if (missing || !access.exempt) {
+        AnimatedVisibility(missing || !access.exempt, enter = Motion.expand, exit = Motion.shrink) {
             val amber = if (c.background.red < .5f) Color(0xFFFFC966) else Color(0xFF8E5700)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFFFFB221).copy(.17f))
                 .clickable(onClick = if (missing) install else access.battery).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(MiuixIcons.Info, null, Modifier.size(21.dp), tint = amber)
-                Text(if (missing) "运行库未就绪，导入运行库" else "电池优化可能暂停后台游戏", Modifier.weight(1f)
-                    .padding(horizontal = 10.dp), color = amber, fontSize = 14.sp)
+                Swap(missing, Modifier.weight(1f)) { Text(if (it) "运行库未就绪，导入运行库" else "电池优化可能暂停后台游戏", Modifier
+                    .padding(horizontal = 10.dp), color = amber, fontSize = 14.sp) }
                 Icon(MiuixIcons.ChevronForward, null, Modifier.size(16.dp), tint = amber)
             }
         }
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(c.primary)
+        val hero by animateColorAsState(if (active) lerp(c.primary, Color(0xFF6442EB), .48f) else c.primary, Motion.springSpec())
+        Box(Modifier.fillMaxWidth().pressMotion(active || missing).clip(RoundedCornerShape(26.dp)).background(hero)
             .clickable(enabled = active || missing) {
                 if (active) model.pending = screen else if (missing) install()
             }) {
-            Icon(if (active) MiuixIcons.Play else MiuixIcons.Layers, null,
-                Modifier.align(Alignment.BottomEnd).offset(20.dp, 22.dp).size(148.dp), tint = c.onPrimary.copy(.17f))
+            Swap(active, Modifier.align(Alignment.BottomEnd).offset(20.dp, 22.dp)) { Icon(if (it) MiuixIcons.Play else MiuixIcons.Layers, null,
+                Modifier.size(148.dp), tint = c.onPrimary.copy(.17f)) }
             Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (active) "正在运行  ·  ${elapsed / 60} 分 ${elapsed % 60} 秒" else "ULFAlib  /  ARM64",
-                    color = c.onPrimary.copy(.88f), fontSize = 14.sp)
-                Text(when {
+                Swap(if (active) "正在运行  ·  ${elapsed / 60} 分 ${elapsed % 60} 秒" else "ULFAlib  /  ARM64") {
+                    Text(it, color = c.onPrimary.copy(.88f), fontSize = 14.sp) }
+                Swap(when {
                     active -> screen.game.entry.title
                     version != null -> "运行库就绪"
                     missing -> "等待导入"
                     else -> "检查运行库"
-                }, color = c.onPrimary, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(when {
+                }) { Text(it, color = c.onPrimary, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                Swap(when {
                     active -> "返回游戏  ›"
                     version != null -> "核心 $version  ·  已通过校验"
                     else -> "首次使用需要完整运行库包"
-                }, color = c.onPrimary, fontSize = 15.sp)
+                }) { Text(it, color = c.onPrimary, fontSize = 15.sp) }
             }
         }
-        Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+        Card(modifier = Modifier.fillMaxWidth().animateContentSize(Motion.springSpec()), cornerRadius = 22.dp) {
             InfoLine(MiuixIcons.Info, "应用版本", "ULFA $appVersion")
             InfoLine(MiuixIcons.Layers, "运行库摘要", version?.let { "ULFAlib $it · ARM64 · Wine / DXVK / DAC" } ?: "未通过校验")
             InfoLine(MiuixIcons.Phone, "设备与 GPU", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}\n$gpu")
@@ -168,13 +174,14 @@ internal fun LaunchPanel(model: Launcher) {
     val phase = model.phase
     val elapsed by elapsedSeconds(model, id)
     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
-        Text(model.busy.orEmpty(), maxLines = 1, fontWeight = FontWeight.Medium)
+        Swap(model.busy.orEmpty()) { Text(it, maxLines = 1, fontWeight = FontWeight.Medium) }
         Spacer(Modifier.height(8.dp))
-        if (phase == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
+        val fraction = animateFloatAsState(phase?.let { it.step.toFloat() / it.totalSteps } ?: 0f, Motion.springSpec())
+        Swap(phase) { phase -> if (phase == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else Column {
             val kind = if (phase.coldStart) "冷启动" else "热启动"
             Text("$kind  ${phase.step}/${phase.totalSteps}  ·  ${phase.detail}", fontSize = 14.sp)
-            LinearProgressIndicator({ phase.step.toFloat() / phase.totalSteps }, Modifier.fillMaxWidth())
-        }
+            LinearProgressIndicator({ fraction.value }, Modifier.fillMaxWidth())
+        } }
         if (id != null) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (model.stopping) "正在结束会话…" else "已耗时 $elapsed 秒", Modifier.weight(1f))
             TextButton({ model.stop(id) }, enabled = !model.stopping) { Text("取消启动", color = MiuixTheme.colorScheme.primary) }
@@ -188,16 +195,19 @@ internal fun GameSearch(query: String, update: (String) -> Unit, idle: Boolean, 
     val c = MiuixTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RoundAction(MiuixIcons.Import, "导入游戏包", idle, add)
-        BasicTextField(query, update, Modifier.weight(1f).clip(CircleShape).background(c.surface).padding(horizontal = 12.dp),
+        var focused by remember { mutableStateOf(false) }
+        val outline by animateColorAsState(if (focused) c.primary else Color.Transparent, Motion.springSpec())
+        BasicTextField(query, update, Modifier.weight(1f).onFocusChanged { focused = it.isFocused }.clip(CircleShape)
+            .border(1.5.dp, outline, CircleShape).background(c.surface).padding(horizontal = 12.dp),
             singleLine = true, textStyle = TextStyle(color = c.onSurface, fontSize = 16.sp), cursorBrush = SolidColor(c.primary),
             decorationBox = { field ->
                 Row(Modifier.heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(MiuixIcons.Search, null, Modifier.size(20.dp), tint = c.onSurfaceSecondary)
                     Box(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                        if (query.isEmpty()) Text("搜索游戏", fontSize = 15.sp, color = c.onSurfaceSecondary, maxLines = 1)
+                        androidx.compose.animation.AnimatedVisibility(query.isEmpty(), enter = Motion.enter, exit = Motion.exit) { Text("搜索游戏", fontSize = 15.sp, color = c.onSurfaceSecondary, maxLines = 1) }
                         field()
                     }
-                    if (query.isNotEmpty()) Icon(MiuixIcons.Clear, "清空搜索", Modifier.size(24.dp).clickable { update("") }, tint = c.onSurfaceSecondary)
+                    AnimatedVisibility(query.isNotEmpty(), enter = Motion.enter, exit = Motion.exit) { Icon(MiuixIcons.Clear, "清空搜索", Modifier.size(24.dp).clickable { update("") }, tint = c.onSurfaceSecondary) }
                 }
             })
         RoundAction(MiuixIcons.Sort, if (descending) "按名称升序" else "按名称降序", true, sort, primary = descending)
@@ -218,7 +228,7 @@ internal fun GameCard(game: Game, model: Launcher, edit: () -> Unit, remove: () 
     val c = MiuixTheme.colorScheme
     val idle = model.busy == null
     val screen = model.screen?.takeIf { it.game.id == game.id && !model.stopping }
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, insideMargin = PaddingValues(16.dp)) {
+    Card(modifier = Modifier.fillMaxWidth().pressMotion().animateContentSize(Motion.springSpec()), cornerRadius = 22.dp, insideMargin = PaddingValues(16.dp)) {
         Text(game.entry.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val tags = listOfNotNull("DAC", "Unity", game.entry.arch, game.entry.backend,

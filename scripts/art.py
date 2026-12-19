@@ -27,6 +27,7 @@ def jar(name):
 d8 = jar('builder-8.13.2')
 stdlib = jar('kotlin-stdlib-2.3.0')
 coroutines = [jar('kotlinx-coroutines-core-jvm-1.10.2'), jar('kotlinx-coroutines-android-1.10.2')]
+runtime = str(next((cache.parents[1] / '8.13/transforms').glob('*/transformed/runtime-api.jar')))
 compiler = ':'.join([stdlib, jar('kotlin-compiler-embeddable-2.3.0'), jar('kotlin-reflect-1.6.10'),
                      jar('kotlin-script-runtime-2.3.0'), jar('annotations-13.0'), *coroutines])
 
@@ -40,11 +41,11 @@ with tempfile.TemporaryDirectory(prefix='ua-', dir=Path(os.environ['PREFIX']) / 
     tests = work / 'tests.jar'
     dex = work / 'tests.zip'
     run('java', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect',
-        '-jvm-target', '17', '-classpath', ':'.join([str(classes), str(android), stdlib, *coroutines]), f'-Xfriend-paths={classes}',
+        '-jvm-target', '17', '-classpath', ':'.join([str(classes), str(android), stdlib, runtime, *coroutines]), f'-Xfriend-paths={classes}',
         '-d', tests, *sources)
     run('java', '-cp', d8, 'com.android.tools.r8.D8', '--min-api', '24', '--lib', android,
         '--classpath', classes, '--classpath', stdlib, '--classpath', coroutines[0], '--classpath', coroutines[1],
-        '--output', dex, tests)
+        '--classpath', runtime, '--output', dex, tests)
     dex.chmod(0o400)
     readonly = work / 'app.apk'
     shutil.copyfile(apk, readonly)

@@ -7,7 +7,18 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import android.content.pm.ActivityInfo
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import io.ulfa.launcher.*
+import io.ulfa.launcher.data.Game
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,7 +51,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -156,6 +166,43 @@ class ControlLayoutEditorActivity : ComponentActivity() {
 
 }
 
+@Composable
+internal fun EmbeddedEditor(game: Game, parent: BackMotion, dismiss: () -> Unit) {
+    val activity = LocalContext.current as MainActivity
+    val repo = remember(game.id) { ControlLayoutRepository(activity.filesDir, game.id) }
+    val initial = remember(repo) { repo.load() }
+    val motion = rememberMotion()
+    DisposableEffect(motion) {
+        val original = activity.requestedOrientation
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        val behavior = bars.systemBarsBehavior
+        parent.child = motion
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            parent.child = null
+            bars.show(WindowInsetsCompat.Type.systemBars())
+            bars.systemBarsBehavior = behavior
+            activity.requestedOrientation = original
+        }
+    }
+    CompositionLocalProvider(LocalDensity provides DeviceDensity.current, LocalParentMotion provides motion) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF3482FF), onPrimary = Color.White,
+            surface = Color(0xFF212226), background = Color(0xFF141518))) {
+            Box(motion.shade(Modifier.fillMaxSize()).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+            ControlLayoutEditorScreen(initial, game.width, game.height, { value ->
+                runCatching { repo.save(value) }.onFailure {
+                    Toast.makeText(activity, it.message, Toast.LENGTH_LONG).show()
+                }.onSuccess {
+                    Toast.makeText(activity, "已保存布局：${value.name}", Toast.LENGTH_SHORT).show()
+                    motion.close(dismiss)
+                }
+            }, dismiss, motion)
+        }
+    }
+}
+
 private enum class KeyPickerTarget {
     BUTTON_KEYS,
     DIR_UP,
@@ -179,7 +226,8 @@ private fun ControlLayoutEditorScreen(
     initialLayout: ControlLayout,
     width: Int, height: Int,
     onSaveAndExit: (ControlLayout) -> Unit,
-    onDiscardAndExit: () -> Unit
+    onDiscardAndExit: () -> Unit,
+    motion: BackMotion = rememberMotion()
 ) {
     val density = LocalDensity.current
     var layout by remember { mutableStateOf(initialLayout) }
@@ -266,16 +314,22 @@ private fun ControlLayoutEditorScreen(
         showInspector = true
     }
 
-    fun requestExit() {
-        if (hasChanges) showExitConfirm = true else onDiscardAndExit()
+    fun allowExit(): Boolean {
+        if (hasChanges) showExitConfirm = true
+        return !hasChanges
     }
 
-    BackHandler { requestExit() }
+    fun requestExit() {
+        if (allowExit()) motion.close(onDiscardAndExit)
+    }
+    val modal = showGlobalSettings || showExitConfirm || showMetaDialog || keyPickerTarget != null
+    motion.BindBack(!modal, ::allowExit, onDiscardAndExit)
 
     val selectedControl = layout.controls.firstOrNull { it.id == selectedId }
 
+    MotionLayer(motion, Modifier.fillMaxSize()) {
     Box(
-        modifier = Modifier
+        modifier = motion.front(motion.edge(Modifier, LocalOptions.current.edge && !modal, ::allowExit, onDiscardAndExit))
             .fillMaxSize()
             .background(Color(0xFF0E1117))
             .wrapContentSize(Alignment.Center)
@@ -289,12 +343,14 @@ private fun ControlLayoutEditorScreen(
             }
     ) {
         // 1. Background Grid & Game Safe Area Reference
+        val grid = animateFloatAsState(if (snapEnabled) 1f else 0f, Motion.springSpec(), label = "网格")
+        val guide = animateFloatAsState(if (layout.settings.showSafeAreaGuide) 1f else 0f, Motion.springSpec(), label = "参考线")
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            if (snapEnabled) {
+            if (grid.value > 0f) {
                 val step = layout.settings.snapGrid.coerceAtLeast(0.02f)
-                val gridColor = Color.White.copy(alpha = 0.06f)
+                val gridColor = Color.White.copy(alpha = 0.06f * grid.value)
                 var gx = step
                 while (gx < 1f) {
                     drawLine(gridColor, Offset(gx * w, 0f), Offset(gx * w, h), strokeWidth = 1f)
@@ -307,19 +363,19 @@ private fun ControlLayoutEditorScreen(
                 }
             }
 
-            if (layout.settings.showSafeAreaGuide) {
+            if (guide.value > 0f) {
                 val scale = min(w / width, h / height)
                 val gameW = width * scale
                 val gameH = height * scale
                 val left = (w - gameW) * 0.5f
                 val top = (h - gameH) * 0.5f
                 drawRect(
-                    color = Color(0xFF1A2232).copy(alpha = 0.45f),
+                    color = Color(0xFF1A2232).copy(alpha = 0.45f * guide.value),
                     topLeft = Offset(left, top),
                     size = Size(gameW, gameH)
                 )
                 drawRect(
-                    color = Color(0xFF80DEEA).copy(alpha = 0.45f),
+                    color = Color(0xFF80DEEA).copy(alpha = 0.45f * guide.value),
                     topLeft = Offset(left, top),
                     size = Size(gameW, gameH),
                     style = Stroke(
@@ -330,22 +386,23 @@ private fun ControlLayoutEditorScreen(
             }
         }
 
-        if (layout.settings.showSafeAreaGuide) {
+        androidx.compose.animation.AnimatedVisibility(visible = layout.settings.showSafeAreaGuide, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = Motion.enter, exit = Motion.exit) {
             Text(
                 text = "${width} × ${height} 游戏画面区",
                 color = Color(0xFF80DEEA).copy(alpha = 0.65f),
                 fontSize = 11.sp,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .padding(bottom = 8.dp)
             )
         }
 
         // 2. Interactive Controls on Canvas (or live Test Mode)
-        if (testMode) {
+        androidx.compose.animation.AnimatedVisibility(visible = testMode, enter = Motion.enter, exit = Motion.exit) {
+            Box(Modifier.fillMaxSize()) {
             VirtualControlsOverlay(
                 layout = layout,
-                enabled = true,
+                enabled = testMode,
                 onKeyEvent = { evdev, pressed ->
                     if (pressed) {
                         if (evdev !in liveHeldKeys) liveHeldKeys.add(evdev)
@@ -371,16 +428,20 @@ private fun ControlLayoutEditorScreen(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                 )
             }
-        } else if (canvasSize.width > 0 && canvasSize.height > 0) {
+            }
+        }
+        if (!testMode && canvasSize.width > 0 && canvasSize.height > 0) {
             layout.controls.forEach { item ->
                 val bounds = computeControlBounds(item, canvasSize)
                 val isSelected = item.id == selectedId
                 val wDp = with(density) { bounds.width.toDp() }
                 val hDp = with(density) { bounds.height.toDp() }
 
+                val emphasis = animateFloatAsState(if (isSelected) 1.025f else 1f, Motion.springSpec(), label = "控件选中")
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) }
+                        .graphicsLayer { scaleX = emphasis.value; scaleY = emphasis.value }
                         .size(wDp, hDp)
                         .pointerInput(item.id) {
                             detectTapGestures {
@@ -567,12 +628,12 @@ private fun ControlLayoutEditorScreen(
                         }
                     }
                 ) {
-                    Icon(
-                        imageVector = if (testMode) MiuixIcons.Close else MiuixIcons.Play,
+                    Swap(testMode) { testing -> Icon(
+                        imageVector = if (testing) MiuixIcons.Close else MiuixIcons.Play,
                         contentDescription = null,
                         tint = if (testMode) Color(0xFFFFE082) else Color(0xFF90BFFF),
                         modifier = Modifier.size(16.dp)
-                    )
+                    ) }
                     Spacer(Modifier.width(2.dp))
                     Text(
                         text = if (testMode) "退出试手" else "试手",
@@ -594,7 +655,11 @@ private fun ControlLayoutEditorScreen(
         }
 
         // 4. Smart-Docked Inspector Panel (docks opposite to selected control so it never covers it)
-        if (showInspector && selectedControl != null) {
+        AnimatedContent(if (showInspector) selectedControl?.id else null, modifier = Modifier.fillMaxSize(),
+            transitionSpec = { (Motion.enter togetherWith Motion.exit).using(null) }, label = "属性面板") { id ->
+            if (id != null) {
+            val selectedControl = layout.controls.firstOrNull { it.id == id } ?: return@AnimatedContent
+            Box(Modifier.fillMaxSize()) {
             val dockEnd = selectedControl.x < 0.5f
             Surface(
                 color = Color(0xFF181C24).copy(alpha = 0.94f),
@@ -835,6 +900,10 @@ private fun ControlLayoutEditorScreen(
         }
     }
 
+    }
+    }
+    }
+    CompositionLocalProvider(LocalParentMotion provides motion) {
     // Key Picker Dialog
     val activePickerTarget = keyPickerTarget
     if (activePickerTarget != null && selectedControl != null) {
@@ -886,7 +955,7 @@ private fun ControlLayoutEditorScreen(
 
     // Global Settings Dialog
     if (showGlobalSettings) {
-        AlertDialog(
+        MotionDialog(
             onDismissRequest = { showGlobalSettings = false },
             title = { Text("画布与全局设置") },
             text = {
@@ -928,7 +997,7 @@ private fun ControlLayoutEditorScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showGlobalSettings = false }) { Text("完成") }
+                TextButton(onClick = { close { showGlobalSettings = false } }) { Text("完成") }
             }
         )
     }
@@ -937,7 +1006,7 @@ private fun ControlLayoutEditorScreen(
     if (showMetaDialog) {
         var nameInput by remember(showMetaDialog) { mutableStateOf(layout.name) }
         var descInput by remember(showMetaDialog) { mutableStateOf(layout.description) }
-        AlertDialog(
+        MotionDialog(
             onDismissRequest = { showMetaDialog = false },
             title = { Text("布局信息") },
             text = {
@@ -960,37 +1029,36 @@ private fun ControlLayoutEditorScreen(
                 TextButton(onClick = {
                     val cleaned = nameInput.trim().ifEmpty { "未命名布局" }
                     mutateLayout(recordUndo = true) { it.copy(name = cleaned, description = descInput.trim()) }
-                    showMetaDialog = false
+                    close { showMetaDialog = false }
                 }) { Text("确定") }
             },
             dismissButton = {
-                TextButton(onClick = { showMetaDialog = false }) { Text("取消") }
+                TextButton(onClick = { close { showMetaDialog = false } }) { Text("取消") }
             }
         )
     }
 
     // Unsaved Exit Confirmation
     if (showExitConfirm) {
-        AlertDialog(
+        MotionDialog(
             onDismissRequest = { showExitConfirm = false },
             title = { Text("保存更改？") },
             text = { Text("当前画布有尚未保存的修改，是否保存并退出？") },
             confirmButton = {
                 Button(onClick = {
-                    showExitConfirm = false
-                    onSaveAndExit(layout)
+                    close { motion.child = null; showExitConfirm = false; onSaveAndExit(layout) }
                 }) { Text("保存并退出") }
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(onClick = {
-                        showExitConfirm = false
-                        onDiscardAndExit()
+                        close { motion.child = null; showExitConfirm = false; motion.close(onDiscardAndExit) }
                     }) { Text("放弃修改", color = Color(0xFFFF8A80)) }
-                    TextButton(onClick = { showExitConfirm = false }) { Text("继续编辑") }
+                    TextButton(onClick = { close { showExitConfirm = false } }) { Text("继续编辑") }
                 }
             }
         )
+    }
     }
 }
 
@@ -1005,7 +1073,7 @@ private fun EvdevKeyPickerDialog(
     var selectedCategory by remember { mutableStateOf(KeyCategory.ACTION) }
     val chosen = remember { mutableStateListOf<Int>().apply { addAll(initialKeys) } }
 
-    AlertDialog(
+    MotionDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(if (multiSelect) "选择按键（可多选组合，最多 4 键）" else "选择单个方向按键", fontSize = 15.sp)
@@ -1034,11 +1102,12 @@ private fun EvdevKeyPickerDialog(
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
                 ) {
+                    Swap(selectedCategory) { category ->
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        EvdevKeyCatalog.allKeys.filter { it.category == selectedCategory }.forEach { spec ->
+                        EvdevKeyCatalog.allKeys.filter { it.category == category }.forEach { spec ->
                             val active = spec.evdev in chosen
                             FilterChip(
                                 selected = active,
@@ -1061,14 +1130,15 @@ private fun EvdevKeyPickerDialog(
                             )
                         }
                     }
+                    }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(chosen.toList()) }) { Text("确定") }
+            Button(onClick = { close { onConfirm(chosen.toList()) } }) { Text("确定") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = { close(onDismiss) }) { Text("取消") }
         }
     )
 }

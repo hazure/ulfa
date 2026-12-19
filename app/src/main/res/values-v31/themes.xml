@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.ULFA" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launcher_surface</item>
+        <item name="android:windowSplashScreenBackground">@color/launcher_surface</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/start_mark</item>
+    </style>
+</resources>
