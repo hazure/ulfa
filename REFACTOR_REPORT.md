@@ -169,3 +169,107 @@ app/src/
 ## 9 · 终检
 
 新增游戏标识规范校验、仓库回写与 StateFlow 快照测试。
+
+`./gradlew clean testDebugUnitTest assembleDebug --offline`：21/21，零失败、错误和跳过。5000 帧随机噪声 JVM 平均 0.0209333332 ms/帧。APK ZIP CRC 与 DEX 禁用依赖检查通过。
+
+| 指标 | 基线 | Part I | 终检 |
+|---|---:|---:|---:|
+| !! |3|0|0|
+| GlobalScope / 可变数据类 |0/0|0/0|0/0|
+| 超百行 Composable |4|0|0|
+| Kotlin 编译警告 |0|0|0|
+| 单测 |14 (100%)|16 (100%)|21 (100%)|
+| 构建耗时 |3s 缓存|2s 缓存|29s clean|
+
+环境提示与 Kotlin 警告分开计数。耗时因缓存条件不同不可直接比较。布局及游戏真机回归、120fps、零分配及休眠 CPU/GPU 未通过设备分析器实测。背景仍为 IdleAudioFeed。主入口及原有 Android 组件保留兼容路径，包级依赖以实际源码为准。
+
+终检源目录（相对 io/ulfa/launcher）：
+```text
+.
+app
+controls
+core/coroutines
+core/data
+core/model
+core/util
+display
+feature/background
+feature/games
+feature/home
+feature/sessions
+feature/settings
+feature/shared
+```
+
+同口径扫描（候选解释见第 4 节）：
+```text
+files=73 kotlin=62 kotlin-lines=7353
+!!: 0
+GlobalScope: 0
+mutable-data: 0
+long-composable: 0
+long-file: 5
+  java/io/ulfa/launcher/MainActivity.kt (455)
+  java/io/ulfa/launcher/controls/ControlLayoutEditorActivity.kt (414)
+  java/io/ulfa/launcher/controls/EditorCanvas.kt (346)
+  java/io/ulfa/launcher/controls/VirtualControlsOverlay.kt (657)
+  java/io/ulfa/launcher/feature/shared/MotionTokens.kt (320)
+thread: 4
+  java/io/ulfa/launcher/core/data/Engine.kt:27
+  java/io/ulfa/launcher/feature/sessions/DacDisplayClient.kt:85
+  java/io/ulfa/launcher/feature/sessions/DacDisplayClient.kt:110
+  java/io/ulfa/launcher/feature/sessions/VKeySocketClient.kt:103
+stream-no-use: 5
+  java/io/ulfa/launcher/core/data/Engine.kt:29 .errorStream
+  java/io/ulfa/launcher/core/data/LocalArchive.kt:194 DataInputStream(
+  java/io/ulfa/launcher/feature/sessions/DacDisplayClient.kt:134 .outputStream
+  java/io/ulfa/launcher/feature/sessions/DacDisplayClient.kt:135 .inputStream
+  java/io/ulfa/launcher/feature/sessions/DacDisplayClient.kt:137 ByteArrayOutputStream(
+when-no-else: 22
+  java/io/ulfa/launcher/MainActivity.kt:144
+  java/io/ulfa/launcher/MainActivity.kt:245
+  java/io/ulfa/launcher/MainActivity.kt:275
+  java/io/ulfa/launcher/MainActivity.kt:322
+  java/io/ulfa/launcher/MainActivity.kt:326
+  java/io/ulfa/launcher/MainActivity.kt:367
+  java/io/ulfa/launcher/controls/ControlLayoutCodec.kt:149
+  java/io/ulfa/launcher/controls/ControlLayoutCodec.kt:165
+  java/io/ulfa/launcher/controls/ControlLayoutEditorActivity.kt:212
+  java/io/ulfa/launcher/controls/EditorDialogs.kt:37
+  java/io/ulfa/launcher/controls/EditorDialogs.kt:50
+  java/io/ulfa/launcher/controls/EditorInspector.kt:95
+  java/io/ulfa/launcher/controls/VirtualControlsOverlay.kt:192
+  java/io/ulfa/launcher/controls/VirtualControlsOverlay.kt:207
+  java/io/ulfa/launcher/core/data/LaunchPhase.kt:28
+  java/io/ulfa/launcher/core/model/AppResult.kt:12
+  java/io/ulfa/launcher/feature/background/MiuixIconPathExtractor.kt:21
+  java/io/ulfa/launcher/feature/sessions/DacDisplayClient.kt:155
+  java/io/ulfa/launcher/feature/sessions/Launcher.kt:39
+  java/io/ulfa/launcher/feature/sessions/Launcher.kt:106
+  java/io/ulfa/launcher/feature/sessions/Launcher.kt:207
+  java/io/ulfa/launcher/feature/sessions/Launcher.kt:215
+private-once: 1
+  java/io/ulfa/launcher/controls/VirtualControlsOverlay.kt:457 List
+unused-import: 0
+```
+
+阶段提交（截至验收代码，报告提交自身不列入）：
+```text
+b75be2e chore(refactor): record ULFA architecture baseline and reusable source scan
+4aabf0c refactor(arch): organize feature-first packages and core data boundaries
+707d95c refactor(core): enforce immutable models, sealed results, and structured IO
+f34f879 refactor(vm): unify StateFlow UDF and DispatcherProvider across ViewModels
+1f3e1cf refactor(ui): decompose large composables and hoist side-effects
+22c0cd4 refactor(ui): exclude unused transitive window size classes
+abec81f perf(ui): add compose stability annotations and LazyColumn keys
+edc3564 refactor(qa): complete baseline-preserving architecture cleanup
+ec6a32b refactor(background): define PCM and beat defaults and reuse native icon paths
+9b2111d feat(background): add 3-row diagonal marquee icon engine with staggered roll transition
+c4ed050 feat(background): add zero-GC native drawLines oscilloscope waveform layer
+74e7c37 feat(ulfa): mount dynamic background, zero-overhead game sleep guard, and settings
+5b88ffd chore(qa): final zero-warning polish and unit test coverage
+```
+
+归档 `/data/data/com.termux/files/home/storage/shared/Documents/ulfa/ulfa-refactor-debug.apk`，10772502 字节，SHA-256 `c4d5883a7698ccb0d29471e3cc183b05a2b8f48dc2c730ae23d8c0c53184fbf8`。
+
+分支 `refactor/arch-v2`：验收代码已推送并核对远端。审阅通过后在干净工作区执行 `git switch main && git merge --ff-only refactor/arch-v2`。
