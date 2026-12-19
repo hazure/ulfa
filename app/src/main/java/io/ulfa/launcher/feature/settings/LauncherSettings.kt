@@ -30,6 +30,7 @@ import io.ulfa.launcher.core.model.Scaling
 import io.ulfa.launcher.feature.background.BackgroundSettings
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperArrow
@@ -60,7 +61,10 @@ internal fun SettingsPage(state: LauncherState, background: BackgroundOptions, s
     val idle = state.busy == null
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Group("外观") { LinkRow(MiuixIcons.Theme, "主题设置", action = theme) }
-        Group("背景动效") { BackgroundSettings(background, saveBackground) }
+        Column {
+            SmallTitle("背景动效")
+            Group { BackgroundSettings(background, saveBackground) }
+        }
         Group("运行库") {
             LinkRow(MiuixIcons.Import, "导入运行库", "完整包或四文件增量包", idle, install)
             LinkRow(MiuixIcons.Scan, "校验运行库完整性", state.version?.let { "ULFAlib $it" } ?: "尚未就绪", idle, verify)

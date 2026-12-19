@@ -17,11 +17,11 @@ import kotlinx.coroutines.*
 @Composable
 internal fun UlfaRhythmBackground(owner: LifecycleOwner, mark: Mark, dark: Boolean,
     options: BackgroundOptions, isGameSessionForeground: Boolean, feed: BackgroundAudioFeed = IdleAudioFeed) {
-    if (!options.enabled || isGameSessionForeground) return
+    if (!options.enabled) return
     val palette = remember(dark) { VisualizerPalette(dark) }
     key(owner, feed) {
         AndroidView(factory = { Stage(it, owner.lifecycle, feed, mark) }, modifier = Modifier.fillMaxSize(),
-            update = { it.configure(mark, palette, options) })
+            update = { it.configure(mark, palette, options, isGameSessionForeground) })
     }
 }
 
@@ -36,10 +36,13 @@ private class Stage(context: Context, private val lifecycle: Lifecycle, private 
     private var listener: Job? = null
     private var options = BackgroundOptions()
     private var palette = VisualizerPalette(false)
-    fun configure(mark: Mark, colors: VisualizerPalette, settings: BackgroundOptions) {
+    private var gameForeground = false
+    fun configure(mark: Mark, colors: VisualizerPalette, settings: BackgroundOptions, game: Boolean) {
         motion.select(mark)
         options = settings
         palette = colors
+        gameForeground = game
+        if (isAttachedToWindow) sync()
     }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -54,10 +57,10 @@ private class Stage(context: Context, private val lifecycle: Lifecycle, private 
     override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) = sync()
     private fun sync() {
         val resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (!resumed || !isAttachedToWindow) return stop()
-        if (motion.active) return
-        motion.gate(options.enabled, resumed, false)
-        if (!motion.active) return
+        val running = motion.active
+        motion.gate(options.enabled, resumed && isAttachedToWindow, gameForeground)
+        if (!motion.active) return stop()
+        if (running) return
         clock.postFrameCallback(this)
         if (feed !== IdleAudioFeed) listener = lifecycle.coroutineScope.launch {
             feed.beatEvents.collect {

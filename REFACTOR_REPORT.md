@@ -161,3 +161,7 @@ app/src/
 ## 7 · 原始示波器。明确 BUTT 与 ARGB 透明度，异常帧长度静音回退；保留 511 段缓存与独立平滑路径。
 
 离线 testDebugUnitTest assembleDebug：19/19，10s，Kotlin 警告 0。
+
+## 8 · 启停、前台与生命周期统一控制同一帧回调；复用预分配 Choreographer 回调，退出取消监听。Miuix SmallTitle、内联 TextField 与 IME 避让，幅度只在滑块显示时钳制。
+
+离线 testDebugUnitTest assembleDebug：19/19，12s，Kotlin 警告 0。
