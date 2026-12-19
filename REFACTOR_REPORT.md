@@ -1,0 +1,79 @@
+# ULFA 架构整理进度
+
+## 0 · 建立基线（2026-12-20）
+
+首次建档，无前序报告。起点 `main` 工作区干净，领先 `origin/main` 1 个提交、落后 0；
+`c60c89ed5e0ffcf5df411201535a3556a4d15fda`，主题为 `feat(ui): add lifecycle-aware diagonal rhythm background to ULFA`。
+按本机签名配置建立 `pre-refactor-baseline`，核对剥离标签、main 和新建 `refactor/arch-v2` 的起点相同。
+本步仅增加本报告和只读脚本。后续在该分支逐步验证和提交。
+
+### 构建配置
+
+- `settings.gradle.kts`：ULFA 仅 `:app`，Google、Maven Central，插件另用 Gradle Plugin Portal，禁止模块自设仓库。
+- `gradle/wrapper/gradle-wrapper.properties`：Gradle 8.13。根 `build.gradle.kts` 声明、`app/build.gradle.kts` 应用 `com.android.application` 8.13.2、`org.jetbrains.kotlin.android` 和 `org.jetbrains.kotlin.plugin.compose` 均 2.3.0。
+- `io.ulfa.launcher` 0.1.0 (1)，compile/min/target SDK 36/24/28；target 28 有应用私有目录 Wine 执行兼容约束。Build Tools 35.0.0，arm64-v8a，JNI legacy packaging，Java/Kotlin JVM 17，Compose 开启。
+- 模块声明版本：Miuix 和 miuix-icons 0.8.0、activity-compose 1.12.2、core-ktx 1.13.1、Lifecycle ViewModel/Runtime KTX 2.8.6、Compose UI 1.10.0、Material3 1.4.0、coroutines-android 1.10.2、JUnit 4.13.2。
+- `gradle.properties`：AndroidX、非传递 R、daemon、并行、构建缓存、配置缓存（问题作为警告）、VFS watch 和 Kotlin 增量均开启；堆 1536m，元空间上限 512m。
+
+### 目录与入口
+
+```text
+app/src/
+├── main/                              54 文件
+│   ├── AndroidManifest.xml
+│   ├── assets/licenses/               1 个图标许可文件
+│   ├── res/                           9 XML：drawable、mipmap、values 及限定目录
+│   └── java/io/ulfa/launcher/          直属 10 kt：入口、页面、偏好、动效、会话服务
+│       ├── controls/                  6 kt：布局、编辑器、虚拟控件
+│       ├── data/                      2 kt：Unity 识别、游戏库、存储
+│       ├── display/                   6 kt：游戏画面、视口、触控、按键
+│       ├── logging/                   1 kt：日志
+│       ├── runtime/                   6 kt：安装、归档、进程、启动协议
+│       └── ui/background/            12 kt：设置、图标、波形、帧调度
+└── test/java/io/ulfa/launcher/         Checks.kt、DragSocket.kt、ui/background/ 下 4 kt
+```
+
+- `MainActivity.kt:176` 的 `LauncherRoot` 用 `rememberSaveable` 保存 Page。Home、Games、Preferences 为主页面，Theme 从 Preferences 进入并返回；`MotionTokens.kt` 管理回退，覆盖层参与手势门控。`:343` 走 `EmbeddedEditor`；Manifest 另注册非导出横屏 `ControlLayoutEditorActivity`，不据此判定死代码。
+- `Launcher.play` → `ContainerSessionService.start` → `Session.json` / `Engine.launch` → `LaunchGate` → `Launcher.ready` 设置 screen/pending。`MainActivity.kt:64–76` 收集并清空 pending，核对当前 screen 和停止状态后启动 `GameScreen.intent`。`display/GameDisplayActivity.kt` 非导出，singleTask、独立 session affinity、sensorLandscape；核对 sessionId，Surface 与客户端关联，暂停释放按键，screen 失效时退出。
+- `MainActivity.kt:264` 按页面选择 Mark，传入偏好和 `pending != null`。pending 是交接信号，不代表整个游戏前台时段。`ui/background/UlfaRhythmBackground.kt` 禁用或交接时提前返回，AndroidView 内 Stage 仅在附着且 RESUMED 时驱动 Choreographer，停止时移除回调并取消监听。默认 IdleAudioFeed；先画可选波形，再画斜向图标。
+
+### 扫描基准
+
+仓库根执行 `python scripts/refactor_scan.py`，仅需 Python 标准库，逐项输出相对 `app/src/main` 的路径和行号。43 个 Kotlin 文件共 6488 物理行，含空行和注释。文件长度覆盖 kt/java/xml/txt；以下代码规则仅扫 kt，屏蔽注释、字符和字符串，引用统计额外计入简单字符串模板。计数是词法筛查，不是编译器诊断；嵌套模板、复杂注解、跨行表达式、隐式调用和同名符号可能造成偏差。
+
+| 规则 | 数量 | 位置与复核 |
+| --- | ---: | --- |
+| `!!` 出现次数 | 3 | `controls/VirtualControlsOverlay.kt:546` 命中方向键后查 bounds；`ui/background/Home.kt:17,66` 图标缓存 |
+| `GlobalScope` 标识符 | 0 | 按词匹配 |
+| 含 `var` 的 data class | 0 | 主构造参数或紧跟类体的行首属性候选；不推断深层可变性 |
+| `@Composable` 函数 >100 行 | 4 | 从注解到配对结束行，含首尾；表达式体按逻辑行估计。详见下表 |
+| 文件 >300 行 | 4 | 详见下表 |
+| `Thread` / `thread` 创建点 | 4 | `runtime/Engine.kt:27` stderr；`display/DacDisplayClient.kt:85,110` 渲染、DAC；`display/VKeySocketClient.kt:103` 按键 |
+| 流访问后同行无 `.use` / `.useLines` | 5 | 每行最多一次，覆盖常见流构造、流属性、读写器、ZipFile、RandomAccessFile；归属见下文 |
+| `when` 无本层 `else ->` | 15 | 跳过嵌套块；其中 2 处按字符串分派，未识别值无默认分支 |
+| 死代码候选 | 0 | 匹配的 private 声明名在本文件仅出现一次；未做控制流、跨文件或反射可达性分析 |
+| 未用导入候选 | 0 | 显式导入或别名在去导入后未出现；排除通配符和委托 getValue/setValue |
+
+| 文件（相对 launcher） | 行数 | 超长 Composable：范围（行数） |
+| --- | ---: | --- |
+| `controls/ControlLayoutEditorActivity.kt` | 1144 | ControlLayoutEditorScreen 224–1063（840） |
+| `controls/VirtualControlsOverlay.kt` | 608 | ControlItemVisual 175–369（195）；VirtualControlsOverlay 378–608（231） |
+| `MainActivity.kt` | 351 | LauncherRoot 175–344（170） |
+| `MotionTokens.kt` | 317 | 无 |
+
+流复核：`display/DacDisplayClient.kt:134,135` 借用外层 `LocalSocket().use` 的流，`:137` 是内存流；`runtime/Engine.kt:29` 交给 `logging/AppLogger.kt:21` 的 `stream.use`；`runtime/LocalArchive.kt:194` 用 DataInputStream 包装外层管理的 TAR 输入。5 处均不足以认定泄漏。
+
+分支复核：`runtime/LaunchPhase.kt:28` 的 event 与 `display/DacDisplayClient.kt:155` 的 type 为开放字符串，未知值不进入任何分支，记录为协议兼容观察点。其他 13 处为枚举或类型分派：MainActivity 100/207/244/280、ControlLayoutCodec 149/165、ControlLayoutEditorActivity 277/685/911/924、VirtualControlsOverlay 196/198、MiuixIconPathExtractor 21。缺少 else 本身不证明不穷尽。
+
+### 后续风险边界
+
+- `Launcher.copy/install` → `runtime/LocalArchive.kt` → `RuntimeInstaller.install/recover` 或 `data/Games.kt` 的 Library.install：关注临时文件、归档路径和大小、权限、恢复顺序、Unity 入口识别。启动配置、事件顺序、进程清理分别见 `Session.kt`、`LaunchPhase.kt`、`RuntimeProcessGuard.kt`。保留现有协议和算法。
+- `ContainerSessionService.kt:58–145` 涉及通知返回/停止、会话标识、WakeLock 租约、异常清理和 stopSelf；`GameScreen.close` 负责客户端关闭。避免改变释放时序。
+- `DisplayViewportMapper`、`TouchMouse`、`VirtualControlsOverlay`、`VKeySocketClient` 贯穿坐标变换、多指状态和按键释放；DAC 帧队列涉及文件描述符所有权。后续高频绘制和触控使用下标与预分配，避免逐帧创建集合。
+
+### 验证记录
+
+- 经 `heavy.cjs wait/claim` 调用 `./gradlew testDebugUnitTest assembleDebug --offline --console=plain`：基线成功，Gradle 3 秒，含脚本约 4.90 秒，43 项均 UP-TO-DATE；产物 `app/build/outputs/apk/debug/app-debug.apk` 约 19 MiB。
+- 另经同一队列执行 `./gradlew testDebugUnitTest --rerun assembleDebug --offline --console=plain`：8 秒，含脚本约 11.53 秒，1 项实际执行、42 项最新。解析 `app/build/test-results/testDebugUnitTest/*.xml`：5 套件 14 项，失败/错误/跳过均 0。波形性能与保真 3、斜向传送 5、图标 1、波形控制 3、触发器 2；本次 `WAVE_MEAN_MS=0.0401832916`，仅为 JVM 测试输出。
+- 环境提示：VFS 不支持文件监视，platform-tools 未安装，重新配置时报告 aapt2FromMavenOverride 为实验选项。无构建错误。XML 仅覆盖背景；`Checks.kt` 的 main、设备端导入启动、触控和前台通知未由这些 JUnit 测试执行。
+- 扫描脚本已在全量源码和内存样例上运行，样例核对嵌套 when、模板引用、通配导入、未用导入、可变数据类、私有声明和长函数识别。
