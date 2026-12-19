@@ -7,11 +7,10 @@ import android.graphics.Path
 internal class BackgroundWaveformLayer {
     private val c = BackgroundWaveformController()
     private val curve = Path()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
     fun draw(nativeCanvas: Canvas, audio: BackgroundAudioFeed, config: BackgroundOptions,
              palette: VisualizerPalette, width: Float, height: Float, density: Float) {
-        paint.color = palette.ink
-        paint.alpha = (palette.wave * 255 + .5f).toInt()
+        paint.color = (palette.ink and 0x00ffffff) or ((palette.wave * 255 + .5f).toInt() shl 24)
         paint.strokeWidth = density * 1.4f
         val smooth = config.waveformSmoothingEnabled
         val changed = c.prepare(audio, width, height, minOf(height * .11f, 72f * density),

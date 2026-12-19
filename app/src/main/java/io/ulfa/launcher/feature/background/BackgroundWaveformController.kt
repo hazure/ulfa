@@ -26,9 +26,9 @@ class BackgroundWaveformController {
         val samples = audio.rawWaveform
         if (changed) {
             flat = true
-            if (audio.isPlayingAudio) {
+            if (audio.isPlayingAudio && samples.size == BackgroundAudioFeed.PCM_POINTS) {
                 for (i in samples.indices) {
-                    if (abs(samples[i]) >= .005f) {
+                    if (samples[i].isFinite() && abs(samples[i]) >= .005f) {
                         flat = false
                         break
                     }

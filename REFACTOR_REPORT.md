@@ -157,3 +157,7 @@ app/src/
 ## 6 · 三行交错滚走。过渡结束归位并清空旧图标；补测 500% 与 30/60/120 Hz 实际位移、反转及净推进。
 
 离线 testDebugUnitTest assembleDebug：18/18，9s，Kotlin 警告 0。
+
+## 7 · 原始示波器。明确 BUTT 与 ARGB 透明度，异常帧长度静音回退；保留 511 段缓存与独立平滑路径。
+
+离线 testDebugUnitTest assembleDebug：19/19，10s，Kotlin 警告 0。

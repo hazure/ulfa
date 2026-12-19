@@ -33,6 +33,18 @@ class BackgroundWaveformControllerTest {
         assertEquals(BeatEvent(3_000_000_000L, 1f), BeatEvent(3_000_000_000L))
     }
 
+    @Test fun incompleteSnapshotsStayFlat() {
+        val broken = object : BackgroundAudioFeed by IdleAudioFeed {
+            override val rawWaveform = floatArrayOf(1f, -1f)
+            override val isPlayingAudio = true
+        }
+        val scope = BackgroundWaveformController()
+        scope.prepare(broken, 511f, 100f, 10f, 1f, false)
+        assertTrue(scope.lineBuffer.indices.all { it % 2 == 0 || scope.lineBuffer[it] == 44f })
+        scope.prepare(broken, 511f, 100f, 10f, 1f, true)
+        assertTrue(scope.smoothY.all { it == 44f })
+    }
+
     @Test fun independentGainsAndSafeCoordinates() {
         val u = BackgroundOptions()
         val c = BackgroundWaveformController()
